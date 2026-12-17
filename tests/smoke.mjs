@@ -1,0 +1,12 @@
+import { createRequire } from 'node:module';
+const { chromium } = createRequire('/usr/lib/node_modules/')('playwright');
+const b = await chromium.launch();
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1.5, locale: 'th-TH' });
+const page = await ctx.newPage(); const errs = [];
+page.on('console', (m) => m.type() === 'error' && errs.push('console: ' + m.text())); page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+page.on('requestfailed', (r) => errs.push('reqfail: ' + r.url()));
+await page.goto('http://localhost:8123/'); await page.waitForSelector('.kpis'); await page.evaluate(() => document.fonts.ready);
+const shot = (n, full = true) => page.screenshot({ path: `/home/user/safestart/tests/shots/${n}.png`, fullPage: full });
+await shot('01-dashboard-contractor');
+console.log('errors:', errs);
+await b.close();

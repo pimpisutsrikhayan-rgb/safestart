@@ -1,0 +1,4 @@
+node_modules/
+tests/shots/
+*.private.json
+safestart-config-private.json
