@@ -10,11 +10,13 @@ export const CONFIG_VERSION = 1;
 export function typeFormOf(settings, workTypeId) {
   const t = settings?.typeForms?.[workTypeId] || {};
   return {
-    formNo: text(t.formNo), rev: text(t.rev), notes: text(t.notes),
+    formNo: text(t.formNo), rev: text(t.rev), notes: text(t.notes), title: text(t.title),
     inspect: (Array.isArray(t.inspect) ? t.inspect : []).filter((i) => i && i.id && text(i.text)),
     ppe: Array.isArray(t.ppe) ? t.ppe : [],
   };
 }
+/** ชื่อหน่วยงานบนหัวใบพิมพ์ (ข้อความล้วน ไม่ใส่โลโก้) — ตั้งผ่านไฟล์ตั้งค่า ไม่ฝังในโค้ด */
+export const printOrgOf = (settings) => text(settings?.printOrg);
 export const inspectItemsFor = (settings, workTypeId) => typeFormOf(settings, workTypeId).inspect;
 export const ppeListOf = (settings) => (Array.isArray(settings?.ppeList) ? settings.ppeList.filter((i) => i && i.id && text(i.text)) : []);
 const CHECK_KEYS = ['ppe', 'rescue', 'safety'];
@@ -44,6 +46,7 @@ export function validateConfig(cfg, workTypes) {
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return ['ไฟล์ไม่ใช่รูปแบบไฟล์ตั้งค่า (JSON)'];
   if (cfg.app !== CONFIG_APP) e.push(`ไม่ใช่ไฟล์ตั้งค่าของระบบนี้ (ต้องมี "app": "${CONFIG_APP}")`);
   if (cfg.version !== CONFIG_VERSION) e.push(`เวอร์ชันไฟล์ไม่รองรับ (ต้องเป็น ${CONFIG_VERSION})`);
+  if (cfg.printOrg !== undefined && typeof cfg.printOrg !== 'string') e.push('"printOrg" ต้องเป็นข้อความ');
   if (cfg.ppeList !== undefined && !Array.isArray(cfg.ppeList)) e.push('"ppeList" ต้องเป็นรายการข้อความ');
   const ids = new Set((workTypes || []).map((w) => w.id));
   if (cfg.typeForms !== undefined) {
@@ -80,6 +83,7 @@ export function applyConfig(settings, cfg, workTypes, idFn) {
   if (errs.length) { const x = new Error(errs[0]); x.errors = errs; throw x; }
   const next = { ...settings };
   const sum = { ppe: 0, types: 0, inspect: 0, confined: false };
+  if (cfg.printOrg !== undefined) next.printOrg = text(cfg.printOrg);
   if (cfg.ppeList !== undefined) { next.ppeList = withIds(settings.ppeList, lines(cfg.ppeList), 'ppe', idFn); sum.ppe = next.ppeList.length; }
   if (cfg.typeForms !== undefined) {
     const ppeByText = new Map(ppeListOf(next).map((i) => [i.text, i.id]));
@@ -91,6 +95,7 @@ export function applyConfig(settings, cfg, workTypes, idFn) {
         formNo: v.formNo !== undefined ? text(v.formNo) : prev.formNo,
         rev: v.rev !== undefined ? text(v.rev) : prev.rev,
         notes: v.notes !== undefined ? text(v.notes) : prev.notes,
+        title: v.title !== undefined ? text(v.title) : prev.title,
         inspect: v.inspect !== undefined ? withIds(prev.inspect, lines(v.inspect), 'ins', idFn) : prev.inspect,
         ppe: v.ppe !== undefined ? ppeIds : prev.ppe,
       };
@@ -112,9 +117,10 @@ export function applyConfig(settings, cfg, workTypes, idFn) {
 /** โครงไฟล์ตัวอย่าง "ไม่มีข้อความจริง" ให้แอดมินดาวน์โหลดไปกรอก */
 export function exampleConfig(workTypes) {
   const typeForms = {};
-  for (const w of workTypes || []) typeForms[w.id] = { formNo: '(รหัสแบบฟอร์ม)', rev: '(Rev.)', inspect: ['(ข้อตรวจหน้างานข้อ 1)', '(ข้อตรวจหน้างานข้อ 2)'], ppe: ['(ชื่ออุปกรณ์ PPE ข้อ 1)'], notes: '' };
+  for (const w of workTypes || []) typeForms[w.id] = { formNo: '(รหัสแบบฟอร์ม)', rev: '(Rev.)', title: '(ชื่อใบขออนุญาตที่พิมพ์บนหัวกระดาษ)', inspect: ['(ข้อตรวจหน้างานข้อ 1)', '(ข้อตรวจหน้างานข้อ 2)'], ppe: ['(ชื่ออุปกรณ์ PPE ข้อ 1)'], notes: '' };
   return {
     app: CONFIG_APP, version: CONFIG_VERSION,
+    printOrg: '(ชื่อหน่วยงานที่พิมพ์บนหัวกระดาษ)',
     ppeList: ['(ชื่ออุปกรณ์ PPE ข้อ 1)', '(ชื่ออุปกรณ์ PPE ข้อ 2)'],
     typeForms,
     confined: { maxReadings: 15, intervalMin: 30, checks: { ppe: ['(ข้อความรายการ PPE ที่ต้องพร้อม)'], rescue: ['(ข้อความรายการอุปกรณ์ช่วยเหลือ)'], safety: ['(ข้อความมาตรการความปลอดภัย)'] }, standards: [

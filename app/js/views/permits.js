@@ -2,12 +2,12 @@ import { store } from '../data/store.js';
 import { app, noAccess } from '../app.js';
 import { html, raw, ic, badge, riskBadge, permitFlight, qrSvg, esc } from '../ui.js';
 import { STATUS, ROLES, ACTION_LABEL, readiness, can, canView, effectiveStatus, transition, RuleError, ackState, ackSummary, inductionOf } from '../logic/permit.js';
-import { fmtRange, fmtDateTime, fmtDate } from '../logic/dates.js';
+import { fmtRange, fmtDateTime, fmtDate, fmtTime } from '../logic/dates.js';
 import { verifyLabel } from '../logic/verifyTest.js';
 import { putFile, getFile, deleteFile, prepareUpload } from '../data/files.js';
 import { newId } from '../data/seed.js';
 import { CHECK_CATS } from '../data/seed.js';
-import { ppeListOf, typeFormOf, confinedOf } from '../logic/config.js';
+import { ppeListOf, typeFormOf, confinedOf, printOrgOf } from '../logic/config.js';
 import { isConfined, confinedInspectItems, groupItems, GAS_FIELDS, outOfStandard } from '../logic/confined.js';
 import { maps, permitItem, permitTitle, empty, DRAFT_NOTE } from './common.js';
 
@@ -84,7 +84,7 @@ export function permitDetail({ user, params }) {
   const tone = { approved: 'st-ok', stopped: 'st-stop', expired: 'st-expired', returned: 'st-return', closed: 'st-closed', draft: 'st-draft' }[st] || 'st-wait';
   const photos = p.close?.photoIds || [];
 
-  const sg = (title, by, at) => html`<div>${title}<br>${by || ''}<br>${at ? fmtDateTime(at) : ''}</div>`;
+  const sg = (title, by, at) => html`<div><span class="sl">ลงชื่อ ${by ? html`<b>(ลงนามในระบบแล้ว)</b>` : '..........................................'}</span><br>${title}<br>(${by || '..........................................'})<br>วันที่ ${at ? fmtDateTime(at) : '......../......../........'}</div>`;
   const page = html`
     <a class="link no-print" href="#/permits">← รายการใบอนุญาต</a>
     <div class="stack" style="margin-top:10px">
@@ -150,24 +150,34 @@ export function permitDetail({ user, params }) {
     </div>
 
     <section class="print-sheet" aria-hidden="true">
-      <div class="ps-head"><div><h1>ใบอนุญาตทำงาน ${p.no}${wt ? ' · ' + esc(wt.name) : ''}</h1><p>อุ่นใจ SafeStart · ต้นแบบ ข้อมูลสมมติ${tf.formNo ? ` · แบบฟอร์ม ${esc(tf.formNo)}${tf.rev ? ' Rev.' + esc(tf.rev) : ''}` : ''}</p><p>พื้นที่: <b>${area?.name}</b></p><p>วันเวลา: ${fmtRange(p.start, p.end)}</p></div>
-        <div style="text-align:center"><div class="ps-status">${STATUS[st].label}</div><div>${qrSvg(app.makeQr, verifyUrl, 96)}</div></div></div>
-      <h2>1. รายละเอียดผู้ปฏิบัติงาน</h2><p>บริษัท ${p.company?.name} · ผู้ประสานงาน ${p.company?.contact} · โทร ${p.company?.phone}</p><p>รายละเอียดงาน: ${p.description}</p>
-      <table><thead><tr><th>ชื่อ</th><th>ตำแหน่ง/หน้าที่</th><th>ผลแบบทดสอบ</th><th>ลงชื่อรับทราบ</th></tr></thead><tbody>${(p.workers || []).map((w) => html`<tr><td>${w.name}</td><td>${w.duty || ''}</td><td>${w.ack ? (w.ack.score != null ? `${w.ack.score}/${w.ack.outOf}` : 'ยืนยันกับระบบฟอร์ม') : '-'}</td><td>${w.ack ? fmtDateTime(w.ack.ts) : 'ยังไม่ลงชื่อ'}</td></tr>`)}</tbody></table>
-      ${tf.inspect.length ? html`<h2>2. ตรวจพื้นที่ก่อนเริ่มงาน (ฝ่ายช่างตรวจ)</h2><table><tbody>${tf.inspect.map((i, n) => html`<tr><td>${n + 1}. ${i.text}</td><td>${(p.ownerVerify || {})[i.id] ? '☑ ตรวจแล้ว' : '☐ ยังไม่ตรวจ'}</td></tr>`)}</tbody></table>${tf.notes ? html`<p>${tf.notes}</p>` : ''}` : ''}
+      <div class="pf-box"><div class="pf-top"><span>${printOrgOf(S.settings)}</span><span>${tf.formNo ? `${tf.formNo}${tf.rev ? ' Rev.' + tf.rev : ''}` : ''}</span></div>
+        <div class="pf-title"><div><h1>${tf.title || `ใบขออนุญาตปฏิบัติงาน${wt ? ' · ' + wt.name : ''} สำหรับผู้รับเหมา`}</h1><p>เลขที่ ${p.no} · อุ่นใจ SafeStart (ต้นแบบ ข้อมูลสมมติ)</p></div>
+          <div class="pf-side"><div class="ps-status">${STATUS[st].label}</div><div>${qrSvg(app.makeQr, verifyUrl, 80)}</div></div></div></div>
+      <h2 class="pf-h">1. รายละเอียดผู้ปฏิบัติงาน</h2>
+      <div class="pf-two"><div class="pf-l">
+        <p><b>บริษัท</b> ${p.company?.name || ''}</p>
+        <p><b>ผู้ประสานงาน</b> ${p.company?.contact || ''} <b>โทร</b> ${p.company?.phone || ''}</p>
+        <p><b>วันที่ปฏิบัติงาน</b> ${p.start ? fmtDate(p.start) : ''} <b>ถึง</b> ${p.end ? fmtDate(p.end) : ''}</p>
+        <p><b>เริ่มเวลา</b> ${p.start ? fmtTime(p.start) : ''} <b>ถึงเวลา</b> ${p.end ? fmtTime(p.end) : ''} น.</p>
+        <p><b>สถานที่ปฏิบัติงาน</b> ${area ? `${area.name} (${area.zone})` : ''}</p>
+        <p><b>รายละเอียดของงาน</b> ${p.description || ''}</p></div>
+        <div class="pf-r"><p><b>รายชื่อผู้ปฏิบัติงาน</b></p>${Array.from({ length: Math.max(5, (p.workers || []).length) }, (_, i) => html`<p>${i + 1}) ${(p.workers || [])[i]?.name || ''}</p>`)}</div></div>
+      <p class="pf-sub2"><b>ผลอบรม/แบบทดสอบก่อนเข้าพื้นที่</b> (ส่วนเสริมของระบบ)</p>
+      <table><thead><tr><th>ชื่อ</th><th>ตำแหน่ง/หน้าที่</th><th>ผลแบบทดสอบ</th><th>ลงชื่อรับทราบ</th></tr></thead><tbody>${(p.workers || []).map((w) => html`<tr><td>${w.name}</td><td>${w.duty || ''}</td><td>${w.ack ? (w.ack.score != null ? `${w.ack.score}/${w.ack.outOf}` : 'ยืนยันกับระบบฟอร์ม') : '-'}</td><td>${w.ack ? html`${fmtDateTime(w.ack.ts)}${w.ack.signature ? html`<br><img alt="" src="${w.ack.signature}" style="height:26pt">` : ''}` : 'ยังไม่ลงชื่อ'}</td></tr>`)}</tbody></table>
+      ${tf.inspect.length ? html`<h2 class="pf-h">2. การตรวจสอบพื้นที่ก่อนปฏิบัติงาน (โดยผู้ควบคุมดูแลงานฝ่ายช่าง / จป.)</h2><table class="pf-yn"><thead><tr><th></th><th class="yn">ใช่</th><th class="yn">ไม่ใช่</th></tr></thead><tbody>${tf.inspect.map((i, n) => html`<tr><td>${n + 1}. ${i.text}</td><td class="yn">${(p.ownerVerify || {})[i.id] ? '☑' : '☐'}</td><td class="yn">☐</td></tr>`)}<tr><td>${tf.inspect.length + 1}. อื่น ๆ ........................................................</td><td class="yn">☐</td><td class="yn">☐</td></tr></tbody></table>` : ''}
       ${conf ? html`<h2>งานในที่อับอากาศ</h2><p>ผู้ควบคุมงาน: ${cc.supervisor || '-'} · ผู้ช่วย: ${(cc.assistants || []).filter(Boolean).join(', ') || '-'} · ผู้อนุญาต/เจ้าของงาน: ${cc.grantor || '-'}</p>
       ${groupItems(confinedInspectItems(p, S.settings)).map(([g, its]) => html`<p><b>${g}</b></p><table><tbody>${its.map((i) => html`<tr><td>${i.text}</td><td>${p.ownerVerify?.[i.id] ? '☑ พร้อม/ผ่าน' : '☐'}</td></tr>`)}</tbody></table>`)}
       <p><b>บันทึกค่าก๊าซ</b> (${cfgC.standards.filter((x) => x.standard).map((x) => `${x.label || x.key}: ${x.standard}${x.unit ? ' ' + x.unit : ''}`).join(' · ') || 'ยังไม่ตั้งค่ามาตรฐาน'})</p>
       <table><thead><tr><th>#</th><th>เวลา</th>${GAS_FIELDS.map((f) => html`<th>${f.label}</th>`)}<th>ผู้บันทึก</th></tr></thead><tbody>${gas.length ? gas.map((g, i) => html`<tr><td>${i + 1}</td><td>${fmtDateTime(g.time)}</td>${GAS_FIELDS.map((f) => html`<td>${g[f.key] || ''}${outOfStandard(g, S.settings).includes(f.key) ? ' (นอกเกณฑ์)' : ''}</td>`)}<td>${g.by}</td></tr>`) : html`<tr><td colspan="${GAS_FIELDS.length + 3}">ยังไม่มีบันทึก</td></tr>`}</tbody></table>` : ''}
-      <h2>3. อุปกรณ์ป้องกันส่วนบุคคล (PPE)</h2><p>${ppeAll.length ? ppeAll.map((x) => `${(p.ppe || []).includes(x.id) ? '☑' : '☐'} ${x.text}`).join('   ') : '-'}</p>
+      <h2 class="pf-h">3. อุปกรณ์ป้องกันอันตรายส่วนบุคคลที่ต้องใช้</h2><div class="pf-ppe">${ppeAll.map((x) => html`<span>${(p.ppe || []).includes(x.id) ? '☑' : '☐'} ${x.text}</span>`)}<span>☐ อื่น ๆ ..................</span></div>
+      ${tf.notes ? html`<div class="pf-note"><b>หมายเหตุ</b> ${tf.notes.replace(/^หมายเหตุ\s*:?\s*/, '')}</div>` : ''}
       <h2>JSA ของงานนี้ (ผู้รับเหมาจัดทำ — จป. ต้องตรวจ)</h2><p>กิจกรรมที่ประเมิน: ${p.description || '-'} · ผู้วิเคราะห์: ${p.ownJsa?.analyst || p.company?.contact || '-'} · วันที่: ${p.submittedAt ? fmtDateTime(p.submittedAt) : '-'}</p>
       <table><thead><tr><th>#</th><th>ขั้นตอน</th><th>อันตรายที่อาจเกิด</th><th>สาเหตุ</th><th>มาตรการป้องกัน</th></tr></thead><tbody>${rows.map((r, i) => html`<tr><td>${i + 1}</td><td>${r.step}</td><td>${r.hazard}</td><td>${r.cause || ''}</td><td>${r.control}</td></tr>`)}</tbody></table>
       <h2>เช็กลิสต์ความปลอดภัยอาหาร (ส่วนเสริมของระบบ)</h2><table><tbody>${pre.map((i) => html`<tr><td>${(p.pre || {})[i.id] ? '☑' : '☐'} ${i.text}</td><td>ฝ่ายช่างตรวจ: ${(p.ownerVerify || {})[i.id] ? '☑' : '☐'}</td></tr>`)}</tbody></table>
       <p>เครื่องมือนำเข้า ${p.toolsIn ?? '-'} ชิ้น${p.close ? ` · นำออก ${p.close.toolsOut} ชิ้น` : ''}</p>
-      <h2>4. ลงนาม</h2>
-      <div class="sig">${sg('ผู้ขออนุญาต', p.company?.contact, p.submittedAt)}${sg('ผู้ควบคุมดูแลงานฝ่ายช่าง', p.approvals?.owner?.by, p.approvals?.owner?.at)}${sg('จป./หัวหน้างานฝ่ายช่าง', p.approvals?.safety?.by, p.approvals?.safety?.at)}</div>
-      <h2>ก่อนเลิกงาน</h2>
-      <div class="sig" style="grid-template-columns:repeat(2,1fr)">${sg('ผู้ขอยืนยันว่าพื้นที่สะอาดและเก็บเครื่องมือครบ', p.close?.by, p.close?.submittedAt)}${sg('ผู้ตรวจยืนยันหลังเลิกงาน', p.closedBy, p.closedAt)}</div>
+      <h2 class="pf-h">4. ลงนาม</h2>
+      <div class="sig">${sg('ผู้ขออนุญาต', p.company?.contact, p.submittedAt)}${sg('ผู้ควบคุมดูแลงานฝ่ายช่าง', p.approvals?.owner?.by, p.approvals?.owner?.at)}${sg('จป./หัวหน้างานฝ่ายช่าง (ตรวจรายการแล้วเห็นว่าปฏิบัติงานได้)', p.approvals?.safety?.by, p.approvals?.safety?.at)}</div>
+      <div class="pf-close"><b>ก่อนเลิกงาน</b><div class="sig" style="grid-template-columns:repeat(2,1fr)">${sg('ผู้ขออนุญาต (ตรวจความสะอาดเรียบร้อยของพื้นที่แล้ว)', p.close?.by, p.close?.submittedAt)}${sg('จป./หัวหน้างานฝ่ายช่าง (ตรวจพื้นที่หลังปฏิบัติงาน)', p.closedBy, p.closedAt)}</div></div>
       <h2>ลำดับการดำเนินการ</h2><table><tbody>${(p.timeline || []).map((t) => html`<tr><td>${fmtDateTime(t.ts)}</td><td>${t.actor}</td><td>${ACTION_LABEL[t.action] || t.action}${t.note ? ': ' + t.note : ''}</td></tr>`)}</tbody></table>
       <p class="draft-mark">พิมพ์เมื่อ ${fmtDateTime(new Date().toISOString().slice(0, 16))} · เอกสารจากต้นแบบ ข้อมูลสมมติ เนื้อหาความเสี่ยงเป็นฉบับร่าง จป. ต้องตรวจก่อนใช้</p>
     </section>`;

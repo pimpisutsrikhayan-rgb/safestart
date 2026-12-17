@@ -450,7 +450,7 @@ test('ค่าตั้งต้น: มี PPE กลางและราย�
   const S = seed.settings;
   assert.ok(ppeListOf(S).length >= 5);
   for (const w of DEFAULT_WORK_TYPES) { const t = typeFormOf(S, w.id); assert.ok(t.inspect.length >= 1, w.id); assert.equal(t.formNo, ''); assert.ok(t.inspect.every((i) => i.text.includes('ตัวอย่าง'))); }
-  assert.deepEqual(typeFormOf({}, 'general'), { formNo: '', rev: '', notes: '', inspect: [], ppe: [] }, 'ข้อมูลเก่าที่ไม่มีค่านี้ใช้ได้');
+  assert.deepEqual(typeFormOf({}, 'general'), { formNo: '', rev: '', notes: '', title: '', inspect: [], ppe: [] }, 'ข้อมูลเก่าที่ไม่มีค่านี้ใช้ได้');
 });
 test('ยื่นต้องเลือก PPE อย่างน้อย 1 ถ้ามีรายการ PPE; ไม่มีรายการก็ไม่บังคับ', () => {
   const list = ppeListOf(seed.settings);
@@ -616,4 +616,15 @@ test('Word: ไฟล์ .docx เป็น zip ที่ถูกต้อง (
   const x = names['word/document.xml']; assert.ok(x.includes('ใบอนุญาตทำงาน ' + p.no)); assert.ok(x.includes('&lt;b&gt;ขั้น&lt;/b&gt; &amp; &quot;ก&quot;'), 'escape'); assert.ok(!x.includes('<b>ขั้น</b>'));
   assert.ok(x.includes('<w:tblHeader/>')); assert.ok(x.includes('ลงนาม'));
   assert.ok(x.startsWith('<?xml') && x.endsWith('</w:document>'));
+});
+
+test('ไฟล์ตั้งค่า: ชื่อหน่วยงานบนหัวใบพิมพ์และชื่อใบแต่ละประเภทนำเข้าได้ และไม่ใส่ค่าจริงในตัวอย่าง', async () => {
+  const { applyConfig, printOrgOf, typeFormOf: tfo, validateConfig: vc, exampleConfig: ex } = await import('../app/js/logic/config.js');
+  const WT = [{ id: 'general' }];
+  const { settings } = applyConfig({}, { app: 'safestart-config', version: 1, printOrg: ' ชื่อทดสอบ ', typeForms: { general: { title: 'หัวกระดาษทดสอบ' } } }, WT);
+  assert.equal(printOrgOf(settings), 'ชื่อทดสอบ');
+  assert.equal(tfo(settings, 'general').title, 'หัวกระดาษทดสอบ');
+  assert.equal(printOrgOf({}), '');
+  assert.ok(vc({ app: 'safestart-config', version: 1, printOrg: 5 }, WT).length > 0);
+  assert.ok(vc(ex(WT), WT).length === 0);
 });
