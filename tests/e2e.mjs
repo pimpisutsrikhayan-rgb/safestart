@@ -65,8 +65,8 @@ ok((await page.locator('#ae').innerText()).includes('เซ็นชื่อ'),
 await sign(); await click('#af button[type=submit]'); await page.waitForFunction(() => document.querySelector('#view')?.innerText.includes('ผ่าน 9/10'), null, { timeout: 5000 }).catch(() => {});
 ok((await text()).includes('ผ่าน 9/10'), 'คนที่ 1 ผ่าน 9/10 · ลงชื่อแล้ว'); await shot('02c-ack-done');
 await page.check('input[name=who]:not([disabled])'); await page.check('input[name=video]'); await page.fill('[name=score]', '10'); await page.setInputFiles('#ev', { name: 'score2.png', mimeType: 'image/png', buffer: png1 }); await page.check('input[name=manual]'); await sign();
-await click('#af button[type=submit]'); await page.waitForFunction(() => (document.querySelector('#view')?.innerText.match(/ผ่าน (9|10)\/10/g) || []).length === 2, null, { timeout: 8000 }).catch(() => {});
-ok((await text()).match(/ผ่าน (9|10)\/10/g)?.length === 2, 'คนที่ 2 ผ่านเช่นกัน');
+await click('#af button[type=submit]'); await page.waitForFunction(() => document.querySelector('#view')?.innerText.includes('ทุกคนในใบนี้ลงชื่อครบแล้ว'), null, { timeout: 8000 }).catch(() => {});
+ok((await text()).includes('ทุกคนในใบนี้ลงชื่อครบแล้ว') && !(await page.locator('#af').count()), 'คนที่ 2 ผ่านเช่นกัน → ขึ้นว่าลงชื่อครบแล้ว และไม่เหลือฟอร์ม');
 await role('ผู้รับเหมา (หัวหน้า)'); await go('#/permit/edit/' + pid + '?step=2'); await page.waitForTimeout(300);
 ok((await text()).includes('ลงชื่อแล้ว 2/2'), 'หัวหน้าเห็นว่าลูกน้องลงชื่อครบ 2/2');
 await click('[data-nav=next]'); await page.waitForTimeout(200);
@@ -177,7 +177,7 @@ await page.fill('[name=vu]', 'http://evil.example/x'); await page.selectOption('
 ok((await page.locator('#inde').innerText()).includes('https'), 'ลิงก์สคริปต์ที่ไม่ใช่ https → ไม่ให้บันทึก');
 await page.fill('[name=vu]', 'http://localhost:8124/check'); await page.fill('[name=vt]', 'test-token'); await click('#indf button[type=submit]'); await page.waitForTimeout(400);
 { const v = (await stateNow()).settings.induction.verify; ok(v.mode === 'advisory' && v.url.endsWith('/check'), 'แอดมินตั้งโหมด "ช่วยผู้อนุมัติ" และลิงก์สคริปต์ได้'); }
-const draftId = (await stateNow()).permits.find((x) => x.status === 'draft' && x.workers.some((w) => w.name.includes('รอลงชื่อ'))).id;
+const draftId = (await stateNow()).permits.find((x) => x.status === 'draft' && x.workers.some((w) => w.name.includes('ช่างตัวอย่าง 3'))).id;
 await role('ลูกน้อง'); await go('#/ack/' + draftId); await page.waitForSelector('#af');
 await page.locator('input[name=who]:not([disabled])').first().check(); await page.check('input[name=video]');
 ok(await page.locator('#vc').isVisible(), 'หน้าลูกน้องมีช่องรหัสยืนยันเมื่อเปิดโมดูล'); await shot('11-ack-verify');

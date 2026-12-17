@@ -123,8 +123,8 @@ export function buildSeed(now = new Date()) {
       close: { toolsOut: 12, checks: Object.fromEntries(DEFAULT_CHECKLISTS.close.map((i) => [i.id, true])), photoIds: [], note: 'เก็บงานเรียบร้อย (ข้อมูลตัวอย่าง)', submittedAt: at(-6, 16, 30), by: 'สมชาย (ผู้รับเหมาตัวอย่าง)' }, closedBy: 'วิภา (ตัวอย่าง)', closedAt: at(-6, 17),
       timeline: tl([at(-8, 10), 'สมชาย (ผู้รับเหมาตัวอย่าง)', 'contractor', 'submit', 'ยื่นคำขอ'], [at(-7, 9), 'วิภา (ตัวอย่าง)', 'area_owner', 'ownerApprove', 'ฝ่ายช่างอนุมัติ'], [at(-7, 11), 'จป. ตัวอย่าง', 'safety', 'safetyApprove', 'จป. อนุมัติ'], [at(-6, 16, 30), 'สมชาย (ผู้รับเหมาตัวอย่าง)', 'contractor', 'requestClose', 'เก็บงานเรียบร้อย (ข้อมูลตัวอย่าง)'], [at(-6, 17), 'วิภา (ตัวอย่าง)', 'area_owner', 'confirmClose', 'ตรวจและยืนยันปิดงาน']) }),
     base(6, { status: 'draft', areaId: 'a-cold', workTypeId: 'electrical', description: '', start: '', end: '', jsaAck: false, pre: {}, toolsIn: null, submittedAt: '', createdAt: at(0, 8), updatedAt: at(0, 8), workers: [
-      { id: newId('w'), name: 'ช่างตัวอย่าง 3 (รอลงชื่อ)', duty: 'ช่างไฟฟ้า' },
-      { id: newId('w'), name: 'ผู้ช่วยตัวอย่าง 4 (รอลงชื่อ)', duty: 'ผู้ช่วยช่าง' }], timeline: [] }),
+      { id: newId('w'), name: 'ช่างตัวอย่าง 3', duty: 'ช่างไฟฟ้า' },
+      { id: newId('w'), name: 'ผู้ช่วยตัวอย่าง 4', duty: 'ผู้ช่วยช่าง' }], timeline: [] }),
   ];
   // ใบที่ยื่นแล้ว: คนงานทุกคนมีการลงชื่อรับทราบ (ข้อมูลสมมติ) และมี JSA ของผู้รับเหมาแบบไม่มีเมทริกซ์ (คัดจากแบบของบริษัท)
   const SIG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><path d="M10 40 C 40 5, 60 55, 90 25 S 150 45, 190 15" fill="none" stroke="#14284B" stroke-width="3"/></svg>');

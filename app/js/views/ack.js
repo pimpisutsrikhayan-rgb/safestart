@@ -17,11 +17,12 @@ const waitingPermits = () => store.state.permits.filter((p) => ['draft', 'return
 export function ackHome({ user }) {
   if (user.role !== 'worker') return noAccess();
   const ind = store.state.settings.induction; const m = maps();
-  const list = waitingPermits();
+  const done = (p) => { const s = ackSummary(p, ind); return s.total > 0 && s.ok >= s.total; };
+  const list = waitingPermits().sort((x, y) => Number(done(x)) - Number(done(y))); // ใบที่ยังมีคนรอลงชื่อขึ้นก่อน
   return { html: html`<div class="page-h"><p class="small">ผู้รับเหมา (ลูกน้อง)</p><h1>สวัสดี ${user.name.split(' ')[0]}</h1></div>
     <div class="notice info">${ic('book')}<span>ก่อนเข้าพื้นที่ทุกครั้ง ต้อง <b>ดูวิดีโอ → ทำแบบทดสอบให้ผ่าน → เซ็นชื่อรับทราบ</b> ใหม่ทุกครั้ง แล้วหัวหน้าจึงยื่นคำขอได้</span></div>
     <div class="section-h"><h2>ใบอนุญาตที่รอลงชื่อ</h2></div>
-    <div class="list">${list.length ? list.map((p) => { const s = ackSummary(p, ind); return html`<a class="item" href="#/ack/${p.id}"><span class="ico">${ic(m.wt[p.workTypeId]?.icon || 'file')}</span><span class="tx"><b>${permitTitle(p, m)} · ${m.area[p.areaId]?.name || '-'}</b><small>${p.no} · ${p.company?.name || '-'} · ลงชื่อแล้ว ${s.ok}/${s.total} คน</small></span><span class="go">${ic('chev')}</span></a>`; })
+    <div class="list">${list.length ? list.map((p) => { const s = ackSummary(p, ind); return html`<a class="item" href="#/ack/${p.id}"><span class="ico">${ic(m.wt[p.workTypeId]?.icon || 'file')}</span><span class="tx"><b>${permitTitle(p, m)} · ${m.area[p.areaId]?.name || '-'}</b><small>${p.no} · ${p.company?.name || '-'} · ลงชื่อแล้ว ${s.ok}/${s.total} คน${done(p) ? ' · ครบทุกคนแล้ว (ไม่ต้องลงชื่อเพิ่ม)' : ''}</small></span><span class="go">${ic('chev')}</span></a>`; })
       : html`<div class="card soft empty">ไม่มีใบอนุญาตที่รอลงชื่อตอนนี้ — ให้หัวหน้าสร้างใบและเลือกประเภทงานก่อน</div>`}</div>` };
 }
 
@@ -33,6 +34,7 @@ export function ackPage({ user, params }) {
   const st = effectiveStatus(p);
   const wt = m.wt[p.workTypeId]; const links = I.byType[p.workTypeId] || {};
   const open = ['draft', 'returned'].includes(st) && !!wt;
+  const allDone = open && (p.workers || []).filter((w) => String(w.name || '').trim()).length > 0 && (p.workers || []).filter((w) => String(w.name || '').trim()).every((w) => ackState(w, p, inductionOf(store.state.settings.induction)).state === 'ok');
   const V = I.verify; const useVerify = V.mode !== 'off' && !!V.url && !checkVerifyUrl(V.url);
   const people = (p.workers || []).filter((w) => String(w.name || '').trim());
   const strict = V.mode === 'required' && useVerify; // โหมดบังคับ: ระบบฟอร์มของบริษัทยืนยันผล — ไม่ต้องกรอกคะแนน/แนบรูป
@@ -41,14 +43,14 @@ export function ackPage({ user, params }) {
     html: html`<a class="link" href="#/">← กลับ</a>
     <div class="page-h" style="margin-top:8px"><p class="small">${p.no}</p><h1>ลงชื่อรับทราบก่อนเข้าพื้นที่</h1></div>
     <div class="card"><dl class="kv"><dt>ผู้รับเหมา</dt><dd>${p.company?.name || '-'}</dd><dt>ประเภทงาน</dt><dd>${wt?.name || 'หัวหน้ายังไม่ได้เลือก'}</dd><dt>พื้นที่</dt><dd>${m.area[p.areaId]?.name || '-'}</dd><dt>วันเวลา</dt><dd>${p.start ? fmtRange(p.start, p.end) : '-'}</dd></dl></div>
-    ${!open ? html`<div class="notice err" role="alert">${ic('alert')}<span>${wt ? 'ใบนี้ยื่นคำขอแล้ว — ลงชื่อได้เฉพาะก่อนยื่นคำขอ' : 'หัวหน้ายังไม่ได้เลือกประเภทงานของใบนี้ — กลับมาลงชื่อหลังหัวหน้าเลือกแล้ว'}</span></div>` : html`
+    ${allDone ? html`<div class="notice ok" role="status">${ic('check')}<span><b>ทุกคนในใบนี้ลงชื่อครบแล้ว</b> ไม่ต้องลงชื่อเพิ่ม — ให้หัวหน้ายื่นคำขอต่อ ถ้าต้องการลงชื่อใบอื่น กด "กลับ" แล้วเลือกใบที่ยังเขียนว่ารอลงชื่อ</span></div>` : ''}
+    ${!open ? html`<div class="notice err" role="alert">${ic('alert')}<span>${wt ? 'ใบนี้ยื่นคำขอแล้ว — ลงชื่อได้เฉพาะก่อนยื่นคำขอ' : 'หัวหน้ายังไม่ได้เลือกประเภทงานของใบนี้ — กลับมาลงชื่อหลังหัวหน้าเลือกแล้ว'}</span></div>` : allDone ? '' : html`
     <div class="notice info">${ic('lock')}<span><b>ทำใหม่ทุกครั้งที่เข้า</b> — ใช้ผลของครั้งก่อนไม่ได้ เก็บเท่าที่จำเป็น: ชื่อ ผลสอบ รูปหลักฐาน และลายเซ็น (ไม่เก็บเลขบัตรประชาชน)</span></div>
     <form id="af" class="stack" novalidate>
       <fieldset class="stack" style="border:0;padding:0;margin:0"><legend class="lbl-t">เลือกชื่อของคุณ <span class="req">*</span></legend>
         ${people.map((w) => { const a = ackState(w, p, I); return html`<label class="check${a.state === 'ok' ? ' on' : ''}"><input type="radio" name="who" value="${w.id}" ${a.state === 'ok' ? 'disabled' : ''}><span><b>${w.name}</b><br><span class="small">${w.duty || ''}</span> ${a.state === 'ok' ? html`<span class="badge st-ok">${ic('check')}<span>${a.label}${w.ack?.ts ? ' · ' + fmtDateTime(w.ack.ts) : ''}</span></span>` : html`<span class="badge st-wait">${ic('clock')}<span>${a.label}</span></span>`}</span></label>`; })}
       </fieldset>
       <ol class="ack-steps" aria-label="ขั้นตอนของคุณ"><li data-p="1">${ic('file')}<span>① วิดีโอ</span></li><li data-p="2">${ic('book')}<span>② ข้อสอบ</span></li><li data-p="3">${ic('check')}<span>③ เซ็นชื่อ</span></li></ol>
-      <p class="small" id="ack-hint" role="status">เลือกชื่อของคุณเพื่อเริ่ม</p>
       <section class="stack" id="s1" hidden><h2 class="stepper-t">ดูวิดีโอความปลอดภัย (${wt.name})</h2>
         ${linkBtn(links.videoUrl, 'เปิดวิดีโอ')}
         <label class="check"><input type="checkbox" name="video"><span>ข้าพเจ้าดูวิดีโอครบแล้ว</span></label></section>
@@ -65,11 +67,10 @@ export function ackPage({ user, params }) {
         <label class="check"><input type="checkbox" name="manual"><span>ข้าพเจ้าได้อ่านและรับทราบคู่มือข้างต้น</span></label>
         <div class="field"><span class="lbl-t">ลายเซ็น <span class="req">*</span></span><canvas class="sig-pad" id="sig" width="600" height="220" aria-label="ช่องเซ็นชื่อ ใช้นิ้วหรือเมาส์วาด"></canvas>
           <div class="row-flex" style="justify-content:space-between"><span class="hint">วัน-เวลาที่ลงชื่อ: ระบบประทับให้อัตโนมัติ แก้ไม่ได้</span><button class="btn sm" type="button" id="sig-clear">ล้างลายเซ็น</button></div></div></section>
-      <p class="err-t" id="ae" role="alert" hidden></p>
-      <div class="sticky-actions"><button class="btn good" type="submit">${ic('check')}<span>ลงชื่อรับทราบ</span></button></div>
+      <div class="sticky-actions"><p class="ack-hint" id="ack-hint" role="status">เลือกชื่อของคุณเพื่อเริ่ม</p><p class="err-t" id="ae" role="alert" hidden></p><button class="btn good" type="submit">${ic('check')}<span>ลงชื่อรับทราบ</span></button></div>
     </form>`}`,
     mount(el) {
-      if (!open) return;
+      if (!open || allDone) return;
       const form = el.querySelector('#af'), err = el.querySelector('#ae'), cv = el.querySelector('#sig');
       const ctx2 = cv.getContext('2d'); ctx2.lineWidth = 4; ctx2.lineCap = 'round'; ctx2.lineJoin = 'round'; ctx2.strokeStyle = '#14284B';
       let drawing = false, drawn = false, last = null;
@@ -79,6 +80,7 @@ export function ackPage({ user, params }) {
         const v1 = form.video.checked;
         const v2 = strict ? !!form.vc?.value.trim() : (form.score.value.trim() !== '' && form.ev.files.length > 0);
         const v3 = form.manual.checked && drawn;
+        err.hidden = true; // ล้างข้อความเตือนเก่าทุกครั้งที่กรอกเพิ่ม
         q('#s1').hidden = !who; q('#s2').hidden = !(who && v1); q('#s3').hidden = !(who && v1 && v2);
         const cur = !who ? 0 : !v1 ? 1 : !v2 ? 2 : 3;
         el.querySelectorAll('.ack-steps li').forEach((li) => { const n = +li.dataset.p; const done = who && (n === 1 ? v1 : n === 2 ? v1 && v2 : v1 && v2 && v3); li.classList.toggle('done', !!done); li.classList.toggle('now', !done && n === cur); });
@@ -92,7 +94,7 @@ export function ackPage({ user, params }) {
       el.querySelector('#sig-clear').addEventListener('click', () => { ctx2.clearRect(0, 0, cv.width, cv.height); drawn = false; update(); });
       form.addEventListener('input', update); form.addEventListener('change', update); update();
       el.querySelector('[data-manual]')?.addEventListener('click', async () => { const f = await getFile(I.manual.fileId); if (f) window.open(URL.createObjectURL(f.blob), '_blank'); else app.toast('ไม่พบไฟล์คู่มือในเครื่องนี้', 'err'); });
-      const fail = (msg) => { err.textContent = msg; err.hidden = false; err.scrollIntoView({ block: 'center' }); };
+      const fail = (msg) => { err.textContent = msg; err.hidden = false; app.toast(msg, 'err'); };
       form.addEventListener('submit', async (e) => {
         e.preventDefault(); err.hidden = true;
         const who = form.querySelector('input[name=who]:checked')?.value;

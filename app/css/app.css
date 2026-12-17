@@ -285,3 +285,4 @@ details.acc>div{padding:0 14px 14px}
 .ack-steps li{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border-radius:12px;border:2px solid var(--bd-soft);background:#fff;font-weight:700;font-size:.9rem;text-align:center;padding:4px}
 .ack-steps li.done{border-color:#BFE3CD;background:#F0FAF4}.ack-steps li.now{border-color:#1F5FBF;background:#EAF2FF}
 [hidden]{display:none !important}
+.ack-hint{margin:0 0 8px;padding:8px 12px;background:#fff;border:2px solid var(--primary);border-radius:12px;font-weight:700;font-size:15px;color:var(--ink,#14284B)}
