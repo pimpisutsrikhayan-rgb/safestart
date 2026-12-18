@@ -16,6 +16,7 @@ export function validateMap(map) {
   for (const k of ['workers', 'inspect']) if (map[k] !== undefined && !(Array.isArray(map[k]) && map[k].every(ref))) e.push(`map.${k} ต้องเป็นรายการชื่อเซลล์`);
   if (map.ppe !== undefined && !(map.ppe && typeof map.ppe === 'object' && Object.values(map.ppe).every(ref))) e.push('map.ppe ต้องเป็น {ข้อความ PPE: ชื่อเซลล์}');
   if (map.sign !== undefined && !(map.sign && typeof map.sign === 'object' && Object.values(map.sign).every(ref))) e.push('map.sign ต้องเป็น {ชื่อช่อง: ชื่อเซลล์}');
+  if (map.withPos !== undefined && !(map.withPos && typeof map.withPos === 'object' && Object.values(map.withPos).every((v) => typeof v === 'boolean'))) e.push('map.withPos ต้องเป็น {ชื่อช่องวันที่: true/false}');
   return e;
 }
 
@@ -34,10 +35,11 @@ export function buildOps(map, d) {
   for (const [text, ref] of Object.entries(map.ppe || {})) if (want.has(norm(text))) ops.push({ ref, mode: 'tick' });
   const s = map.sign || {};
   const parts = (at) => { const d = parseLocal(at); return d ? [p2(d.getDate()), p2(d.getMonth() + 1), String(d.getFullYear() + 543)] : null; };
-  const dated = (ref, at) => { const v = parts(at); if (ref && v) ops.push({ ref, mode: 'fill', value: v }); };
-  fill(s.requesterName, d.requester); dated(s.requesterDate, d.requesterAt);
-  fill(s.ownerName, d.owner); dated(s.ownerDate, d.ownerAt);
-  fill(s.safetyName, d.safety); dated(s.safetyDate, d.safetyAt);
+  const wp = map.withPos || {}; // ฟอร์มบางแบบมี "ตำแหน่ง……วันที่…/…/…" ในเซลล์เดียว → [ตำแหน่ง, วว, ดด, ปปปป]
+  const dated = (ref, at, key, pos) => { const v = parts(at); if (ref && v) ops.push({ ref, mode: 'fill', value: wp[key] ? [pos || '', ...v] : v }); };
+  fill(s.requesterName, d.requester); dated(s.requesterDate, d.requesterAt, 'requesterDate', d.requesterPos);
+  fill(s.ownerName, d.owner); dated(s.ownerDate, d.ownerAt, 'ownerDate', d.ownerPos);
+  fill(s.safetyName, d.safety); dated(s.safetyDate, d.safetyAt, 'safetyDate', d.safetyPos);
   fill(s.closeRequester, d.closeBy); fill(s.closeSafety, d.closedBy);
   if (s.closeCheck && d.closedAt) ops.push({ ref: s.closeCheck, mode: 'fill', value: [shortDate(d.closedAt), shortTime(d.closedAt)] });
   return ops;

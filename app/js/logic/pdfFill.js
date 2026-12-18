@@ -20,7 +20,7 @@ export function validatePdfMap(m) {
   if (m.ppe !== undefined && !(m.ppe && typeof m.ppe === 'object' && Object.values(m.ppe).every(isPt))) e.push('pdfMap.ppe ต้องเป็น {ข้อความ PPE: {x,y}}');
   if (m.sign !== undefined) {
     if (!m.sign || typeof m.sign !== 'object') e.push('pdfMap.sign ต้องเป็นอ็อบเจ็กต์');
-    else for (const [k, v] of Object.entries(m.sign)) { if (/Date$/.test(k) ? !isPts(v, 3) : k === 'closeCheck' ? !isPts(v, 2) : !isPt(v)) e.push(`pdfMap.sign.${k} รูปแบบไม่ถูกต้อง`); }
+    else for (const [k, v] of Object.entries(m.sign)) { if (/Date$/.test(k) ? !(isPts(v, 3) || isPts(v, 4)) : k === 'closeCheck' ? !isPts(v, 2) : !isPt(v)) e.push(`pdfMap.sign.${k} รูปแบบไม่ถูกต้อง`); }
   }
   return e;
 }
@@ -37,10 +37,10 @@ export function buildPdfOps(m, d) {
   const want = new Set((d.ppeTexts || []).map(norm));
   for (const [t, pt] of Object.entries(m.ppe || {})) if (want.has(norm(t))) tick(pt);
   const s = m.sign || {};
-  const dated = (pts, at) => { const dt = parseLocal(at); if (!pts || !dt) return; [p2(dt.getDate()), p2(dt.getMonth() + 1), String(dt.getFullYear() + 543)].forEach((v, i) => text(pts[i], v)); };
-  text(s.requesterName, d.requester); dated(s.requesterDate, d.requesterAt);
-  text(s.ownerName, d.owner); dated(s.ownerDate, d.ownerAt);
-  text(s.safetyName, d.safety); dated(s.safetyDate, d.safetyAt);
+  const dated = (pts, at, pos) => { const dt = parseLocal(at); if (!pts || !dt) return; const vals = [p2(dt.getDate()), p2(dt.getMonth() + 1), String(dt.getFullYear() + 543)]; if (pts.length === 4) { text(pts[0], pos); pts = pts.slice(1); } vals.forEach((v, i) => text(pts[i], v)); }; // 4 พิกัด = [ตำแหน่ง, วว, ดด, ปปปป]
+  text(s.requesterName, d.requester); dated(s.requesterDate, d.requesterAt, d.requesterPos);
+  text(s.ownerName, d.owner); dated(s.ownerDate, d.ownerAt, d.ownerPos);
+  text(s.safetyName, d.safety); dated(s.safetyDate, d.safetyAt, d.safetyPos);
   text(s.closeRequester, d.closeBy); text(s.closeSafety, d.closedBy);
   if (s.closeCheck && d.closedAt) { text(s.closeCheck[0], shortDate(d.closedAt)); text(s.closeCheck[1], shortTime(d.closedAt)); }
   return ops;

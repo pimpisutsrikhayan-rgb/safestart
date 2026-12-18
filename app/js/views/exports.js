@@ -44,7 +44,7 @@ export function templateData(p) {
     workers: (p.workers || []).map((w) => w.name).filter(Boolean),
     inspectYes: tf.inspect.map((i) => !!(p.ownerVerify || {})[i.id]),
     ppeTexts: ppeAll.filter((x) => (p.ppe || []).includes(x.id)).map((x) => x.text),
-    requester: p.company?.contact, requesterAt: p.submittedAt, owner: p.approvals?.owner?.by, ownerAt: p.approvals?.owner?.at, safety: p.approvals?.safety?.by, safetyAt: p.approvals?.safety?.at,
+    requester: p.company?.contact, requesterPos: 'ผู้รับเหมา', ownerPos: 'ฝ่ายช่าง', requesterAt: p.submittedAt, owner: p.approvals?.owner?.by, ownerAt: p.approvals?.owner?.at, safety: p.approvals?.safety?.by, safetyAt: p.approvals?.safety?.at,
     closeBy: p.close?.by, closedBy: p.closedBy, closedAt: p.closedAt,
   };
 }

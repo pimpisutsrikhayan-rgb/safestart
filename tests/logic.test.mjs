@@ -694,3 +694,17 @@ test('ไฟล์ตั้งค่า: templates.pdf ต้องมี pdfMap
   const r = applyConfig({}, t({ pdf: b64, pdfMap: { company: { x: 1, y: 2 } } }), WT);
   assert.equal(r.settings.templates.general.pdfFileId, 'tplpdf-general'); assert.deepEqual(r.files.map((f) => f.kind), ['xlsx', 'pdf']);
 });
+
+test('ฟอร์มที่มี "ตำแหน่ง…วันที่" ในเซลล์เดียว: Excel ใส่ [ตำแหน่ง,วว,ดด,ปปปป] · PDF ใช้ 4 พิกัด', async () => {
+  const { buildOps, validateMap } = await import('../app/js/logic/templateFill.js');
+  const { buildPdfOps, validatePdfMap } = await import('../app/js/logic/pdfFill.js');
+  const map = { sign: { requesterDate: 'B33', safetyDate: 'B38' }, withPos: { requesterDate: true } };
+  assert.deepEqual(validateMap(map), []); assert.ok(validateMap({ withPos: { a: 1 } }).length > 0);
+  const d = { requesterAt: '2026-12-18T09:00', requesterPos: 'ผู้รับเหมา', safetyAt: '2026-12-18T11:00' };
+  const ops = buildOps(map, d);
+  assert.deepEqual(ops.find((o) => o.ref === 'B33').value, ['ผู้รับเหมา', '18', '12', '2569']);
+  assert.deepEqual(ops.find((o) => o.ref === 'B38').value, ['18', '12', '2569']);
+  const pt = (x) => ({ x, y: 1 }); const pm = { sign: { requesterDate: [pt(1), pt(2), pt(3), pt(4)], safetyDate: [pt(5), pt(6), pt(7)] } };
+  assert.deepEqual(validatePdfMap(pm), []);
+  assert.deepEqual(buildPdfOps(pm, d).map((o) => o.text), ['ผู้รับเหมา', '18', '12', '2569', '18', '12', '2569']);
+});
