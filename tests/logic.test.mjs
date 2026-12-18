@@ -492,7 +492,7 @@ test('นำเข้าไฟล์ตั้งค่า: แทนที่เ
   assert.deepEqual(t.inspect.map((i) => i.text), ['ข้อ ก', 'ข้อ ข']); assert.equal(t.formNo, 'X-1'); assert.equal(t.rev, '2');
   assert.deepEqual(t.ppe, [ppeListOf(r1.settings)[1].id], 'PPE ที่ไม่อยู่ในรายการกลางถูกตัดทิ้ง');
   assert.equal(typeFormOf(r1.settings, 'general').inspect.length, typeFormOf(seed.settings, 'general').inspect.length, 'ประเภทที่ไม่อยู่ในไฟล์คงเดิม');
-  assert.deepEqual(r1.summary, { ppe: 2, types: 1, inspect: 2, confined: false });
+  assert.deepEqual(r1.summary, { ppe: 2, types: 1, inspect: 2, confined: false, templates: 0 });
   // นำเข้าซ้ำ: id เดิมต้องคงอยู่ (ผลตรวจในใบเก่ายังอ้างถึงได้)
   const r2 = applyConfig(r1.settings, { ...cfg, typeForms: { electrical: { inspect: ['ข้อ ข', 'ข้อ ค'] } } }, DEFAULT_WORK_TYPES, mkId());
   const t2 = typeFormOf(r2.settings, 'electrical');
@@ -627,4 +627,44 @@ test('ไฟล์ตั้งค่า: ชื่อหน่วยงานบ
   assert.equal(printOrgOf({}), '');
   assert.ok(vc({ app: 'safestart-config', version: 1, printOrg: 5 }, WT).length > 0);
   assert.ok(vc(ex(WT), WT).length === 0);
+});
+
+// ── เติมข้อมูลลงไฟล์ฟอร์มต้นฉบับ (.xlsx) — ใช้ไฟล์สมมติที่สร้างเองในเทสต์ ไม่มีไฟล์/ข้อความจริงของบริษัท ──
+const miniXlsx = async () => {
+  const { zipStore } = await import('../app/js/logic/docx.js');
+  const sst = '<?xml version="1.0"?><sst><si><t>ชื่อ.........</t></si><si><t>วันที่......../......../........</t></si><si><t>□ รายการ A</t></si><si><t>□</t></si></sst>';
+  const sheet = '<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1" s="3" t="s"><v>0</v></c><c r="B1" s="4"/></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="A3" t="s"><v>2</v></c><c r="A4" s="9" t="s"><v>3</v></c></row></sheetData></worksheet>';
+  return zipStore([{ name: '[Content_Types].xml', data: '<Types/>' }, { name: 'xl/worksheets/sheet1.xml', data: sheet }, { name: 'xl/sharedStrings.xml', data: sst }, { name: 'xl/media/logo.png', data: new Uint8Array([1, 2, 3]) }]);
+};
+test('xlsxFill: เติมค่าแทนจุดไข่ปลา ติ๊ก □ เติมวันที่หลายช่อง คงสไตล์และไฟล์อื่นในแพ็กเกจ', async () => {
+  const { fillXlsx, readZip, cellText, parseSharedStrings } = await import('../app/js/logic/xlsxFill.js');
+  const { bytes, missing } = await fillXlsx(await miniXlsx(), [
+    { ref: 'A1', mode: 'fill', value: 'สมชาย <&>' }, { ref: 'A2', mode: 'fill', value: ['19', '12', '2569'] }, { ref: 'A3', mode: 'tick' }, { ref: 'A4', mode: 'tick' }, { ref: 'B1', mode: 'fill', value: '' }, { ref: 'Z9', mode: 'set', value: 'x' }]);
+  assert.deepEqual(missing, ['Z9']);
+  const files = await readZip(bytes); const dec = new TextDecoder();
+  const sheet = dec.decode(files.find((f) => f.name === 'xl/worksheets/sheet1.xml').data); const sst = parseSharedStrings(dec.decode(files.find((f) => f.name === 'xl/sharedStrings.xml').data));
+  assert.equal(cellText(sheet, sst, 'A1'), 'ชื่อ สมชาย <&> ');
+  assert.equal(cellText(sheet, sst, 'A2'), 'วันที่ 19 / 12 / 2569 ');
+  assert.equal(cellText(sheet, sst, 'A3'), '☑ รายการ A'); assert.equal(cellText(sheet, sst, 'A4'), '☑');
+  assert.ok(sheet.includes('<c r="A1" s="3" t="inlineStr">'), 'คงสไตล์เซลล์'); assert.ok(sheet.includes('<c r="B1" s="4"/>'), 'ค่าว่างไม่แตะ');
+  assert.deepEqual([...files.find((f) => f.name === 'xl/media/logo.png').data], [1, 2, 3]);
+  assert.throws(() => { throw new Error('x'); });
+  await assert.rejects(() => readZip(new Uint8Array(40)), /zip/);
+});
+test('templateFill: สร้างคำสั่งตามแผนที่ฟิลด์ ติ๊กเฉพาะข้อที่ตรวจแล้ว/PPE ที่เลือก และตรวจ map', async () => {
+  const { buildOps, validateMap, shortDate } = await import('../app/js/logic/templateFill.js');
+  const map = { company: 'B7', workers: ['I7', 'I8'], inspect: ['K14', 'K15'], ppe: { 'หมวก / นิรภัย': 'B22', 'อื่น': 'B23' }, sign: { requesterDate: 'B33' } };
+  assert.deepEqual(validateMap(map), []); assert.ok(validateMap({ company: 'xx' }).length > 0); assert.ok(validateMap({ ppe: { a: 'b' } }).length > 0);
+  const ops = buildOps(map, { company: 'บริษัททดสอบ', workers: ['ก'], inspectYes: [true, false], ppeTexts: ['หมวก/นิรภัย'], requesterAt: '2026-12-16T10:00' });
+  assert.deepEqual(ops.map((o) => o.ref + ':' + o.mode), ['B7:fill', 'I7:fill', 'K14:tick', 'B22:tick', 'B33:fill']);
+  assert.deepEqual(ops[4].value, ['16', '12', '2569']); assert.equal(shortDate('2026-12-19T08:00'), '19/12/2569');
+});
+test('ไฟล์ตั้งค่า: templates ต้องเป็น base64 และ map ถูกต้อง · นำเข้าแล้วได้รายการไฟล์ให้บันทึก', async () => {
+  const { validateConfig, applyConfig } = await import('../app/js/logic/config.js');
+  const WT = [{ id: 'general' }]; const b64 = 'QUJD'.repeat(40);
+  const ok = { app: 'safestart-config', version: 1, templates: { general: { xlsx: b64, map: { company: 'B7' } } } };
+  assert.deepEqual(validateConfig(ok, WT), []);
+  assert.ok(validateConfig({ ...ok, templates: { general: { xlsx: 'x', map: {} } } }, WT).length > 0);
+  assert.ok(validateConfig({ ...ok, templates: { general: { xlsx: b64, map: { company: 'zz' } } } }, WT).length > 0);
+  const r = applyConfig({}, ok, WT); assert.equal(r.settings.templates.general.fileId, 'tpl-general'); assert.equal(r.files.length, 1); assert.equal(r.summary.templates, 1);
 });

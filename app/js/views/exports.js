@@ -6,13 +6,17 @@ import { STATUS, ACTION_LABEL, effectiveStatus, inductionOf } from '../logic/per
 import { permitDoc, docToSheets, PERMIT_LIST_HEAD, permitListRows } from '../logic/exportPermit.js';
 import { buildDocx, DOCX_MIME } from '../logic/docx.js';
 import { maps } from './common.js';
+import { getFile } from '../data/files.js';
+import { typeFormOf, ppeListOf } from '../logic/config.js';
+import { buildOps } from '../logic/templateFill.js';
+import { fillXlsx } from '../logic/xlsxFill.js';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const safeName = (s) => String(s || 'ใบอนุญาต').replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 60);
 
 export function docFor(p) {
   const S = store.state; const m = maps();
-  return permitDoc(p, { area: m.area[p.areaId], wt: m.wt[p.workTypeId], statusLabel: STATUS[effectiveStatus(p)].label, settings: S.settings, preItems: S.settings.checklists.pre, actionLabel: (a) => ACTION_LABEL[a] });
+  return permitDoc(p, { area: m.area[p.areaId], wt: m.wt[p.workTypeId], statusLabel: STATUS[effectiveStatus(p)].label, settings: S.settings, extras: S.settings.extras, preItems: S.settings.checklists.pre, actionLabel: (a) => ACTION_LABEL[a] });
 }
 export async function downloadPermitXlsx(p) {
   const X = await app.xlsx(); const wb = X.utils.book_new();
@@ -27,4 +31,29 @@ export async function downloadListXlsx(permits, name = 'safestart-permits') {
   const ws = X.utils.aoa_to_sheet([PERMIT_LIST_HEAD, ...rows]); ws['!cols'] = PERMIT_LIST_HEAD.map((h) => ({ wch: Math.max(12, [...h].length + 2) }));
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'ใบอนุญาต');
   app.download(`${name}.xlsx`, new Blob([X.write(wb, { type: 'array', bookType: 'xlsx' })], { type: XLSX_MIME }));
+}
+
+/** มีไฟล์ฟอร์มต้นฉบับของประเภทงานนี้ไหม (แอดมินนำเข้าผ่านไฟล์ตั้งค่า) */
+export const hasTemplate = (p) => !!store.state.settings.templates?.[p.workTypeId]?.fileId;
+/** ข้อมูลใบอนุญาตในรูปที่ buildOps ใช้ */
+export function templateData(p) {
+  const S = store.state; const m = maps(); const tf = typeFormOf(S.settings, p.workTypeId); const area = m.area[p.areaId];
+  const ppeAll = ppeListOf(S.settings);
+  return {
+    company: p.company?.name, phone: p.company?.phone, start: p.start, end: p.end, place: area ? `${area.name} (${area.zone})` : '', desc: p.description,
+    workers: (p.workers || []).map((w) => w.name).filter(Boolean),
+    inspectYes: tf.inspect.map((i) => !!(p.ownerVerify || {})[i.id]),
+    ppeTexts: ppeAll.filter((x) => (p.ppe || []).includes(x.id)).map((x) => x.text),
+    requester: p.company?.contact, requesterAt: p.submittedAt, owner: p.approvals?.owner?.by, ownerAt: p.approvals?.owner?.at, safety: p.approvals?.safety?.by, safetyAt: p.approvals?.safety?.at,
+    closeBy: p.close?.by, closedBy: p.closedBy, closedAt: p.closedAt,
+  };
+}
+/** เติมข้อมูลลงไฟล์ Excel ต้นฉบับของบริษัท แล้วดาวน์โหลด — คืน { missing } ช่องที่ไม่พบในไฟล์ */
+export async function downloadFilledTemplate(p) {
+  const meta = store.state.settings.templates?.[p.workTypeId]; if (!meta) throw new Error('ยังไม่ได้นำเข้าไฟล์ฟอร์มต้นฉบับของประเภทงานนี้');
+  const rec = await getFile(meta.fileId); if (!rec) throw new Error('ไม่พบไฟล์ฟอร์มต้นฉบับในเครื่องนี้ — นำเข้าไฟล์ตั้งค่าอีกครั้ง');
+  const u8 = new Uint8Array(await rec.blob.arrayBuffer());
+  const { bytes, missing } = await fillXlsx(u8, buildOps(meta.map, templateData(p)));
+  app.download(`${safeName(p.no)}-ฟอร์ม.xlsx`, new Blob([bytes], { type: XLSX_MIME }));
+  return { missing };
 }

@@ -20,6 +20,8 @@ const toastText = async () => (await page.locator('.toast').first().innerText().
 const click = (sel) => page.locator(sel).first().click();
 
 await page.goto(BASE); await page.waitForSelector('.kpis'); await page.evaluate(() => { localStorage.clear(); }); await page.reload(); await page.waitForSelector('.kpis');
+// ชุดทดสอบหลักครอบคลุมส่วนเสริมทั้งหมด → เปิดส่วนเสริมก่อน (ค่าเริ่มต้นของแอปคือปิด; ส่วนปิดทดสอบท้ายไฟล์)
+await page.evaluate(() => { const k = 'safestart.v1.state'; const s = JSON.parse(localStorage.getItem(k)); s.settings.extras = { jsa: true, food: true }; s.settings.induction.exam = true; localStorage.setItem(k, JSON.stringify(s)); }); await page.reload(); await page.waitForSelector('.kpis');
 
 console.log('1. ผู้รับเหมา: สแกน QR → ยื่นคำขอ');
 await page.evaluate(() => { location.hash = '#/apply?area=a-prep'; }); await page.waitForSelector('.flight');
@@ -79,7 +81,7 @@ await page.fill('[data-r="0:hazard"]', 'ไฟดูด (ทดสอบ)'); awa
 await page.check('[data-f=jsaAck]'); await page.fill('[data-num=toolsIn]', '5');
 await click('[data-nav=next]'); await page.waitForTimeout(150);
 ok((await text()).includes('เลือกอุปกรณ์ป้องกันส่วนบุคคล'), 'ไม่เลือก PPE → เตือน');
-await page.locator('[data-ppe]').first().check();
+await page.locator('label.check:has([data-ppe])').first().click(); await click('[data-nav=save]'); await page.waitForTimeout(300);
 for (const c of await page.locator('[data-pre]').all()) await c.check();
 await click('[data-nav=next]'); await page.waitForTimeout(200);
 ok((await text()).includes('ข้อมูลครบ พร้อมยื่น'), 'ขั้น 4 พร้อมยื่น'); await shot('03-form-review');
@@ -320,6 +322,32 @@ await page.locator('summary:has-text("แบบฟอร์มตามประ
   ok((await page.evaluate(() => JSON.parse(localStorage.getItem('safestart.v1.state')).settings.typeForms.general.inspect.map((x) => x.text).join('|'))) === 'แก้ในหน้าตั้งค่า 1|แก้ในหน้าตั้งค่า 2', 'แก้รายการตรวจในหน้าตั้งค่าแล้วบันทึกได้');
   await shot('17-admin-typeforms');
 }
+
+console.log('7g. โหมดเรียบง่าย (ค่าเริ่มต้น): ไม่มี JSA/เช็กลิสต์อาหาร/ข้อสอบ — เรียงตามกระดาษ');
+await page.evaluate(() => { const k = 'safestart.v1.state'; const s = JSON.parse(localStorage.getItem(k)); s.settings.extras = { jsa: false, food: false }; s.settings.induction.exam = false; localStorage.setItem(k, JSON.stringify(s)); });
+await page.evaluate(() => { location.hash = '#/'; }); await page.reload(); await page.waitForSelector('.kpis'); await role('ผู้รับเหมา (หัวหน้า)');
+await page.evaluate(() => { location.hash = '#/apply?area=a-prep'; }); await page.waitForSelector('.flight');
+await page.fill('[data-f="company.name"]', 'บริษัทตัวอย่าง จำกัด'); await page.fill('[data-f="company.contact"]', 'หัวหน้าตัวอย่าง'); await page.fill('[data-f="company.phone"]', '0812345678');
+await page.fill('[data-f=description]', 'งานทั่วไป (ทดสอบโหมดเรียบง่าย)');
+{ const d2 = new Date(); const y2 = `${d2.getFullYear()}-${String(d2.getMonth() + 1).padStart(2, '0')}-${String(d2.getDate()).padStart(2, '0')}`; await page.fill('[data-dt=sd]', y2); await page.fill('[data-dt=ed]', y2); await page.fill('[data-dt=st]', '00:01'); await page.fill('[data-dt=et]', '23:59'); }
+await click('[data-wt=general]'); await click('[data-nav=next]'); await page.waitForTimeout(200);
+await page.fill('[data-w="0:name"]', 'ช่างเรียบง่าย 1'); await click('[data-nav=save]'); await page.waitForTimeout(300);
+const sp = (await page.evaluate(() => location.hash)).match(/edit\/([^?]+)/)[1];
+await go('#/permit/edit/' + sp + '?step=3'); await page.waitForTimeout(250);
+{ const tx = await text(); ok(!tx.includes('JSA ของงานนี้') && !tx.includes('เช็กลิสต์ความปลอดภัยอาหาร') && !tx.includes('จำนวนเครื่องมือที่นำเข้า'), 'ขั้น 3 ไม่มี JSA / เช็กลิสต์อาหาร / เครื่องมือ'); ok(tx.includes('อุปกรณ์ป้องกันส่วนบุคคล'), 'ขั้น 3 มี PPE ตามกระดาษ'); }
+await go('#/ack/' + sp); await page.waitForSelector('#af'); await page.waitForTimeout(200);
+ok(!(await page.locator('[name=score]').count()) && !(await page.locator('[name=video]').count()), 'หน้าลูกน้อง: ไม่มีวิดีโอ/คะแนน');
+await page.check('input[name=who] >> nth=0'); await page.check('input[name=manual]').catch(() => {});
+await page.evaluate(() => window.scrollTo({ top: 1e6, behavior: 'instant' })); await page.waitForTimeout(250);
+{ const bb = await page.locator('#sig').boundingBox(); await page.mouse.move(bb.x + 20, bb.y + 20); await page.mouse.down(); await page.mouse.move(bb.x + 90, bb.y + 50, { steps: 5 }); await page.mouse.up(); }
+await click('#af button[type=submit]'); await page.waitForFunction(() => document.querySelector('#view')?.innerText.includes('ทุกคนในใบนี้ลงชื่อครบแล้ว'), null, { timeout: 8000 }).catch(() => {});
+ok((await text()).includes('ทุกคนในใบนี้ลงชื่อครบแล้ว'), 'ลูกน้อง: เลือกชื่อ + ติ๊กรับทราบ + เซ็น → ครบ (ไม่ต้องสอบ)');
+await role('ผู้รับเหมา (หัวหน้า)'); await go('#/permit/edit/' + sp + '?step=4'); await page.waitForTimeout(250);
+{ const tx = await text(); ok(tx.includes('PPE') && !tx.includes('JSA') && !tx.includes('เช็กลิสต์'), 'ทบทวน: ไม่ติดเรื่อง JSA/เช็กลิสต์ (ขาดแค่ PPE) และป้ายขั้น 3 = PPE'); }
+await go('#/permit/edit/' + sp + '?step=3'); await page.waitForTimeout(250); await page.locator('label.check:has([data-ppe])').first().click(); await click('[data-nav=save]'); await page.waitForTimeout(300);
+await go('#/permit/edit/' + sp + '?step=4'); await page.waitForTimeout(250); await page.locator('[data-nav=submit], #submit').first().click().catch(() => {}); await page.waitForTimeout(400);
+await go('#/permit/' + sp); await page.waitForTimeout(300);
+{ const tx = await text(); ok((await stateNow()).permits.find((x) => x.id === sp).status === 'pending_owner' && !tx.includes('JSA ของงานนี้') && !tx.includes('เช็กลิสต์ความปลอดภัยอาหาร'), 'ยื่นผ่านโดยไม่มี JSA/เช็กลิสต์ และหน้ารายละเอียดไม่แสดงส่วนเสริม'); }
 
 console.log('8. หน้าอื่น และความปลอดภัย XSS');
 await role('ผู้รับเหมา (หัวหน้า)'); await go('#/permit/new');

@@ -1,5 +1,6 @@
 // ไฟล์ตั้งค่าที่แอดมินนำเข้า (JSON) — ข้อความจริงของบริษัท (รายการตรวจตามประเภทงาน, PPE, ค่ามาตรฐาน) อยู่ในไฟล์นี้
 // ไม่ได้ฝังในโค้ด จึงไม่ขึ้น repo สาธารณะ  ฟังก์ชันทั้งหมดเป็นฟังก์ชันล้วน ทดสอบด้วย Node ได้
+import { validateMap } from './templateFill.js';
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 const lines = (v) => (Array.isArray(v) ? v : []).map(text).filter(Boolean);
 
@@ -58,6 +59,14 @@ export function validateConfig(cfg, workTypes) {
       if (v.ppe !== undefined && !Array.isArray(v.ppe)) e.push(`typeForms.${k}.ppe ต้องเป็นรายการข้อความ`);
     }
   }
+  if (cfg.templates !== undefined) {
+    if (!cfg.templates || typeof cfg.templates !== 'object' || Array.isArray(cfg.templates)) e.push('"templates" ต้องเป็นอ็อบเจ็กต์ที่ใช้รหัสประเภทงานเป็นคีย์');
+    else for (const [k, v] of Object.entries(cfg.templates)) {
+      if (ids.size && !ids.has(k)) { e.push(`templates: ไม่รู้จักประเภทงาน "${k}"`); continue; }
+      if (!v || typeof v.xlsx !== 'string' || !/^[A-Za-z0-9+/=\s]+$/.test(v.xlsx) || v.xlsx.length < 100) { e.push(`templates.${k}.xlsx ต้องเป็นไฟล์ .xlsx แบบ base64`); continue; }
+      for (const m of validateMap(v.map)) e.push(`templates.${k}.${m}`);
+    }
+  }
   if (cfg.confined !== undefined) {
     const c = cfg.confined;
     if (!c || typeof c !== 'object') e.push('"confined" ต้องเป็นอ็อบเจ็กต์');
@@ -82,7 +91,7 @@ export function applyConfig(settings, cfg, workTypes, idFn) {
   const errs = validateConfig(cfg, workTypes);
   if (errs.length) { const x = new Error(errs[0]); x.errors = errs; throw x; }
   const next = { ...settings };
-  const sum = { ppe: 0, types: 0, inspect: 0, confined: false };
+  const sum = { ppe: 0, types: 0, inspect: 0, confined: false, templates: 0 }; const files = [];
   if (cfg.printOrg !== undefined) next.printOrg = text(cfg.printOrg);
   if (cfg.ppeList !== undefined) { next.ppeList = withIds(settings.ppeList, lines(cfg.ppeList), 'ppe', idFn); sum.ppe = next.ppeList.length; }
   if (cfg.typeForms !== undefined) {
@@ -102,6 +111,10 @@ export function applyConfig(settings, cfg, workTypes, idFn) {
       sum.types += 1; sum.inspect += next.typeForms[k].inspect.length;
     }
   }
+  if (cfg.templates !== undefined) {
+    next.templates = { ...(settings.templates || {}) };
+    for (const [k, v] of Object.entries(cfg.templates)) { next.templates[k] = { map: v.map, fileId: `tpl-${k}` }; files.push({ id: `tpl-${k}`, b64: v.xlsx.replace(/\s+/g, '') }); sum.templates += 1; }
+  }
   if (cfg.confined !== undefined) {
     const c = cfg.confined; const prev = confinedOf(settings);
     next.confined = {
@@ -111,7 +124,7 @@ export function applyConfig(settings, cfg, workTypes, idFn) {
     };
     sum.confined = true;
   }
-  return { settings: next, summary: sum };
+  return { settings: next, summary: sum, files };
 }
 
 /** โครงไฟล์ตัวอย่าง "ไม่มีข้อความจริง" ให้แอดมินดาวน์โหลดไปกรอก */

@@ -1,7 +1,7 @@
 // โมเดลเอกสารกลางของใบอนุญาต → ใช้สร้างทั้ง Excel และ Word (PDF ใช้หน้าพิมพ์ของเบราว์เซอร์)
 // ฟังก์ชันล้วน ไม่แตะ DOM ทดสอบด้วย Node ได้  doc = { title, subtitle, sections: [{ id, heading, kv?, table?: { head, rows }, notes? }] }
 import { fmtRange, fmtDateTime } from './dates.js';
-import { ackState } from './permit.js';
+import { ackState, extrasOf } from './permit.js';
 import { typeFormOf, ppeListOf, confinedOf } from './config.js';
 import { isConfined, confinedInspectItems, GAS_FIELDS, outOfStandard } from './confined.js';
 
@@ -14,22 +14,22 @@ export const DRAFT_FOOTER = 'เอกสารจากต้นแบบ ข�
 /** ctx: { area, wt, statusLabel, settings, induction, preItems, actionLabel(a) } */
 export function permitDoc(p, ctx) {
   const S = ctx.settings || {}; const tf = typeFormOf(S, p.workTypeId); const ownerV = p.ownerVerify || {};
-  const sections = [];
+  const sections = []; const X = extrasOf(ctx.extras);
   const gen = [['เลขที่ใบอนุญาต', p.no], ['สถานะ', ctx.statusLabel], ['บริษัทผู้รับเหมา', p.company?.name], ['ผู้ประสานงาน', p.company?.contact], ['โทรศัพท์', p.company?.phone],
     ['พื้นที่', ctx.area?.name], ['ประเภทงาน', ctx.wt?.name], ['รายละเอียดงาน', p.description], ['วันเวลาทำงาน', p.start && p.end ? fmtRange(p.start, p.end) : ''],
-    ['ยื่นคำขอเมื่อ', dt(p.submittedAt)], ['เครื่องมือนำเข้า (ชิ้น)', p.toolsIn ?? ''], ['เครื่องมือนำออก (ชิ้น)', p.close?.toolsOut ?? '']];
+    ['ยื่นคำขอเมื่อ', dt(p.submittedAt)], ...(X.food ? [['เครื่องมือนำเข้า (ชิ้น)', p.toolsIn ?? ''], ['เครื่องมือนำออก (ชิ้น)', p.close?.toolsOut ?? '']] : [])];
   if (tf.formNo) gen.splice(2, 0, ['แบบฟอร์มอ้างอิง', `${tf.formNo}${tf.rev ? ' Rev.' + tf.rev : ''}`]);
   sections.push({ id: 'general', heading: 'ข้อมูลทั่วไป', kv: gen.map(([k, v]) => [k, s(v)]) });
 
   sections.push({ id: 'workers', heading: 'ผู้ปฏิบัติงาน', table: { head: ['ชื่อ', 'ตำแหน่ง/หน้าที่', 'ผลแบบทดสอบ', 'ลงชื่อรับทราบ'], rows: (p.workers || []).map((w) => {
-    const a = w.ack; return [s(w.name), s(w.duty), a ? (a.score != null ? `${a.score}/${a.outOf}` : 'ยืนยันกับระบบฟอร์ม') : '-', a ? dt(a.ts) : 'ยังไม่ลงชื่อ']; }) } });
+    const a = w.ack; return [s(w.name), s(w.duty), a ? (a.score != null ? `${a.score}/${a.outOf}` : a.videoSeen === false ? 'ลงชื่อรับทราบ' : 'ยืนยันกับระบบฟอร์ม') : '-', a ? dt(a.ts) : 'ยังไม่ลงชื่อ']; }) } });
 
   if (tf.inspect.length) sections.push({ id: 'inspect', heading: 'ตรวจพื้นที่ก่อนเริ่มงาน (ฝ่ายช่างตรวจ)', table: { head: ['รายการตรวจ', 'ผลตรวจ'], rows: tf.inspect.map((i) => [i.text, ownerV[i.id] ? 'ตรวจแล้ว' : 'ยังไม่ตรวจ']) }, notes: tf.notes ? [tf.notes] : [] });
 
   const ppeAll = ppeListOf(S);
   if (ppeAll.length) sections.push({ id: 'ppe', heading: 'อุปกรณ์ป้องกันส่วนบุคคล (PPE)', table: { head: ['อุปกรณ์', 'เลือกใช้'], rows: ppeAll.map((x) => [x.text, (p.ppe || []).includes(x.id) ? 'ใช้' : '-']) } });
 
-  sections.push({ id: 'jsa', heading: 'JSA ของงานนี้ (ผู้รับเหมาจัดทำ — จป. ต้องตรวจ)', kv: [['กิจกรรมที่ประเมิน', s(p.description)], ['ผู้วิเคราะห์', s(p.ownJsa?.analyst || p.company?.contact)], ['วันที่', dt(p.submittedAt)]],
+  if (X.jsa) sections.push({ id: 'jsa', heading: 'JSA ของงานนี้ (ผู้รับเหมาจัดทำ — จป. ต้องตรวจ)', kv: [['กิจกรรมที่ประเมิน', s(p.description)], ['ผู้วิเคราะห์', s(p.ownJsa?.analyst || p.company?.contact)], ['วันที่', dt(p.submittedAt)]],
     table: { head: ['#', 'ขั้นตอน', 'อันตรายที่อาจเกิด', 'สาเหตุ', 'มาตรการป้องกัน'], rows: (p.ownJsa?.rows || []).map((r, i) => [String(i + 1), s(r.step), s(r.hazard), s(r.cause), s(r.control)]) } });
 
   if (isConfined(p)) {
@@ -40,7 +40,7 @@ export function permitDoc(p, ctx) {
       table: { head: ['#', 'เวลา', ...GAS_FIELDS.map((f) => f.label), 'ผู้บันทึก', 'นอกเกณฑ์'], rows: (c.readings || []).map((g, i) => [String(i + 1), dt(g.time), ...GAS_FIELDS.map((f) => s(g[f.key])), s(g.by), outOfStandard(g, S).join(', ')]) } });
   }
 
-  const pre = ctx.preItems || [];
+  const pre = X.food ? (ctx.preItems || []) : [];
   if (pre.length) sections.push({ id: 'food', heading: 'เช็กลิสต์ความปลอดภัยอาหาร (ส่วนเสริมของระบบ)', table: { head: ['รายการ', 'ผู้ยื่นยืนยัน', 'ฝ่ายช่างตรวจ'], rows: pre.map((i) => [i.text, tick((p.pre || {})[i.id]), tick(ownerV[i.id])]) } });
 
   sections.push({ id: 'sign', heading: 'ลงนาม', table: { head: ['บทบาท', 'ชื่อ', 'วันเวลา'], rows: [

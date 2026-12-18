@@ -63,7 +63,8 @@ export const DEFAULT_TYPE_FORMS = Object.fromEntries(DEFAULT_WORK_TYPES.map((w) 
 }]));
 export const DEFAULT_SETTINGS = {
   matrix: DEFAULT_MATRIX,
-  induction: INDUCTION_DEFAULTS, // การอบรมก่อนเข้าพื้นที่: เกณฑ์ผ่าน ลิงก์วิดีโอ/แบบทดสอบ คู่มือ — แอดมินตั้งเอง
+  extras: { jsa: false, food: false }, // ส่วนเสริมที่ฟอร์มบริษัทไม่มี — ปิดไว้ให้เรียบง่ายตามกระดาษ (แอดมินเปิดได้)
+  induction: { ...INDUCTION_DEFAULTS, exam: false }, // การอบรมก่อนเข้าพื้นที่: เกณฑ์ผ่าน ลิงก์วิดีโอ/แบบทดสอบ คู่มือ — แอดมินตั้งเอง
   reviewMonths: 12,        // ค่าตั้งต้นสำหรับสาธิต บริษัทกำหนดรอบทบทวนเอง
   reviewWarnDays: 30,      // เตือนล่วงหน้ากี่วันก่อนครบรอบ — ค่าตั้งต้น
   permitCounter: 0,

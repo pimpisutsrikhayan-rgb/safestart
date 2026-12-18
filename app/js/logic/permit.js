@@ -56,7 +56,10 @@ export function applyExpiry(permits, now = new Date()) {
 
 // ---- การอบรมก่อนเข้าพื้นที่ (ลูกน้องทุกคน ทำใหม่ทุกครั้งที่เข้า = ต่อใบอนุญาต 1 ใบ) ----
 // ค่าตั้งต้น: เกณฑ์ผ่าน 8/10 ตามประกาศขั้นตอนของบริษัทที่ผู้ใช้ให้มา — แอดมิน/จป. ยืนยันและแก้ได้ในตั้งค่า
+/** ส่วนเสริมของระบบที่ฟอร์มบริษัทไม่มี (JSA ของผู้รับเหมา, เช็กลิสต์อาหาร+เครื่องมือเข้า–ออก) — ไม่ระบุ = เปิดทั้งหมด (พฤติกรรมเดิม); ค่าตั้งต้นของแอปปิดไว้ให้เรียบง่ายตามกระดาษ */
+export const extrasOf = (x) => ({ jsa: true, food: true, ...(x || {}) });
 export const INDUCTION_DEFAULTS = {
+  exam: true, // false = ลูกน้องแค่เลือกชื่อ + เซ็นรับทราบ (ไม่ต้องดูวิดีโอ/กรอกคะแนน/แนบรูป)
   passMark: 8, outOf: 10,
   manual: { name: 'คู่มือสิ่งแวดล้อม อาชีวอนามัย และความปลอดภัยสำหรับผู้รับเหมา', version: '', url: '', fileId: '', fileName: '' },
   byType: {}, // { [workTypeId]: { videoUrl, testUrl } } แอดมินตั้งเอง — ไม่ฝังลิงก์จริงในโค้ด
@@ -70,6 +73,7 @@ export function ackState(w, p, ind) {
   if (!a) return { state: 'none', label: 'รอลงชื่อ' };
   if (a.workTypeId !== p.workTypeId) return { state: 'stale', label: 'ต้องทำใหม่ (เปลี่ยนประเภทงาน)' };
   if (a.name !== text(w.name)) return { state: 'stale', label: 'ต้องทำใหม่ (ชื่อเปลี่ยน)' };
+  if (I.exam === false) return a.signature ? { state: 'ok', label: 'ลงชื่อแล้ว' } : { state: 'none', label: 'ข้อมูลไม่ครบ ต้องลงชื่อใหม่' };
   if (strict) {
     if (a.verify?.status !== 'pass') return { state: 'none', label: `${verifyLabel(a.verify)} — ต้องลงชื่อใหม่` };
     if (!a.signature) return { state: 'none', label: 'ข้อมูลไม่ครบ ต้องลงชื่อใหม่' };
@@ -148,10 +152,12 @@ export function validateSubmit(p, ctx) {
     if (!text(w.name)) add(2, `workers.${i}.name`, `คนงานคนที่ ${i + 1}: กรอกชื่อ`);
     else { const a = ackState(w, p, ctx.induction); if (a.state !== 'ok') add(2, `workers.${i}.ack`, `${text(w.name)}: ${a.label} — ต้องลงชื่อรับทราบและผ่านแบบทดสอบก่อนยื่นคำขอ`); }
   });
-  for (const r of validateJsaRows(p.ownJsa?.rows)) add(3, r.field, r.msg);
-  if (!p.jsaAck) add(3, 'jsaAck', 'ยืนยันว่าทำ JSA ของงานนี้และแจ้งคนงานทุกคนแล้ว');
-  if (!Number.isInteger(p.toolsIn) || p.toolsIn < 0) add(3, 'toolsIn', 'ระบุจำนวนเครื่องมือที่นำเข้า (ตัวเลข)');
-  for (const it of ctx.preItems) if (!(p.pre || {})[it.id]) add(3, `pre.${it.id}`, `ยืนยันข้อ: ${it.text}`);
+  const X = extrasOf(ctx.extras);
+  if (X.jsa) { for (const r of validateJsaRows(p.ownJsa?.rows)) add(3, r.field, r.msg); if (!p.jsaAck) add(3, 'jsaAck', 'ยืนยันว่าทำ JSA ของงานนี้และแจ้งคนงานทุกคนแล้ว'); }
+  if (X.food) {
+    if (!Number.isInteger(p.toolsIn) || p.toolsIn < 0) add(3, 'toolsIn', 'ระบุจำนวนเครื่องมือที่นำเข้า (ตัวเลข)');
+    for (const it of ctx.preItems) if (!(p.pre || {})[it.id]) add(3, `pre.${it.id}`, `ยืนยันข้อ: ${it.text}`);
+  }
   for (const r of validateConfinedForm(p)) add(3, r.field, r.msg);
   const ppeList = ctx.ppeList || [];
   if (ppeList.length && !(p.ppe || []).some((id) => ppeList.some((x) => x.id === id))) add(3, 'ppe', 'เลือกอุปกรณ์ป้องกันส่วนบุคคล (PPE) อย่างน้อย 1 รายการ');
@@ -164,13 +170,14 @@ export function readiness(p, ctx) {
   const has = (re) => errs.some((x) => re.test(x.field));
   const sm = ackSummary(p, ctx.induction);
   const pre = ctx.preItems || []; const preDone = pre.filter((it) => (p.pre || {})[it.id]).length;
-  const rows = (p.ownJsa?.rows || []).length;
+  const rows = (p.ownJsa?.rows || []).length; const X = extrasOf(ctx.extras);
   return [
     { key: 'company', label: 'ข้อมูลบริษัท', detail: '', done: !has(/^company\./), step: 1 },
     { key: 'work', label: 'พื้นที่ ประเภทงาน เวลา', detail: '', done: !has(/^(areaId|workTypeId|description|start|end)$/), step: 1 },
     { key: 'workers', label: 'คนงานลงชื่อรับทราบ', detail: `${sm.ok}/${sm.total} คน`, done: !has(/^workers/), step: 2 },
-    { key: 'jsa', label: 'JSA ของงานนี้', detail: `${rows} ขั้นตอน`, done: !has(/^(ownJsa|jsaAck)/), step: 3 },
-    { key: 'checklist', label: 'เช็กลิสต์ + PPE + เครื่องมือเข้า', detail: `${preDone}/${pre.length} ข้อ`, done: !has(/^(pre\.|toolsIn|ppe$)/), step: 3 },
+    ...(X.jsa ? [{ key: 'jsa', label: 'JSA ของงานนี้', detail: `${rows} ขั้นตอน`, done: !has(/^(ownJsa|jsaAck)/), step: 3 }] : []),
+    X.food ? { key: 'checklist', label: 'เช็กลิสต์ + PPE + เครื่องมือเข้า', detail: `${preDone}/${pre.length} ข้อ`, done: !has(/^(pre\.|toolsIn|ppe$)/), step: 3 }
+      : { key: 'checklist', label: 'อุปกรณ์ป้องกัน (PPE)', detail: '', done: !has(/^(ppe$)/), step: 3 },
   ];
 }
 
@@ -234,8 +241,9 @@ export function transition(p, action, actor, payload = {}, ctx = {}) {
     }
     case 'requestClose': {
       const cl = payload.close || {};
-      need(Number.isInteger(cl.toolsOut) && cl.toolsOut >= 0, 'ระบุจำนวนเครื่องมือที่นำออก (ตัวเลข)');
-      need(cl.toolsOut === p.toolsIn, `จำนวนเครื่องมือไม่ตรงกัน: นำเข้า ${p.toolsIn} ชิ้น แต่นำออก ${cl.toolsOut} ชิ้น — ต้องตามหาให้ครบก่อนปิดงาน และแจ้ง จป./ฝ่ายช่างทันทีหากหาไม่พบ`);
+      const Xc = extrasOf(ctx.extras);
+      if (Xc.food) need(Number.isInteger(cl.toolsOut) && cl.toolsOut >= 0, 'ระบุจำนวนเครื่องมือที่นำออก (ตัวเลข)');
+      if (Xc.food) need(cl.toolsOut === p.toolsIn, `จำนวนเครื่องมือไม่ตรงกัน: นำเข้า ${p.toolsIn} ชิ้น แต่นำออก ${cl.toolsOut} ชิ้น — ต้องตามหาให้ครบก่อนปิดงาน และแจ้ง จป./ฝ่ายช่างทันทีหากหาไม่พบ`);
       if (isConfined(p)) need((p.confined?.readings || []).length >= 1, 'งานอับอากาศต้องมีบันทึกค่าก๊าซอย่างน้อย 1 ครั้งก่อนปิดงาน');
       for (const it of ctx.closeItems) need((cl.checks || {})[it.id], `ต้องยืนยันให้ครบทุกข้อ (ขาด: ${it.text})`);
       need((cl.photoIds || []).length >= 1, 'ต้องแนบรูปถ่ายหลังเสร็จงานอย่างน้อย 1 รูป');
@@ -270,9 +278,10 @@ export function recordAck(p, workerId, input, actor, ctx = {}) {
   need(text(p.workTypeId), 'หัวหน้ายังไม่ได้เลือกประเภทงานของใบนี้');
   const w = (p.workers || []).find((x) => x.id === workerId);
   need(w && text(w.name), 'ไม่พบชื่อนี้ในรายชื่อคนงานของใบอนุญาต');
-  need(input.videoSeen, 'ต้องยืนยันว่าดูวิดีโอความปลอดภัยของประเภทงานนี้แล้ว');
-  const strict = I.verify.mode === 'required'; // โหมดบังคับ: ผ่านเมื่อระบบฟอร์มของบริษัทยืนยัน — ไม่ต้องกรอกคะแนน/แนบรูป
-  if (strict) need(input.verify?.status === 'pass', `${verifyLabel(input.verify)} — โหมดบังคับต้องผ่านการยืนยันกับระบบฟอร์มก่อนลงชื่อ`);
+  const simple = I.exam === false; // ไม่ต้องสอบ: เลือกชื่อ + ติ๊กรับทราบ + เซ็นเท่านั้น
+  if (!simple) need(input.videoSeen, 'ต้องยืนยันว่าดูวิดีโอความปลอดภัยของประเภทงานนี้แล้ว');
+  const strict = !simple && I.verify.mode === 'required'; // โหมดบังคับ: ผ่านเมื่อระบบฟอร์มของบริษัทยืนยัน — ไม่ต้องกรอกคะแนน/แนบรูป
+  if (simple) { /* ไม่ตรวจคะแนน */ } else if (strict) need(input.verify?.status === 'pass', `${verifyLabel(input.verify)} — โหมดบังคับต้องผ่านการยืนยันกับระบบฟอร์มก่อนลงชื่อ`);
   else {
     need(Number.isInteger(input.score) && input.score >= 0 && input.score <= I.outOf, `กรอกคะแนนสอบเป็นจำนวนเต็ม 0–${I.outOf}`);
     need(input.score >= I.passMark, `คะแนน ${input.score}/${I.outOf} ยังไม่ถึงเกณฑ์ผ่าน ${I.passMark}/${I.outOf} — ต้องทำแบบทดสอบใหม่ แล้วกรอกคะแนนอีกครั้ง`);
@@ -280,8 +289,8 @@ export function recordAck(p, workerId, input, actor, ctx = {}) {
   }
   need(input.manualAck, 'ต้องติ๊กรับทราบคู่มือสำหรับผู้รับเหมา');
   need(text(input.signature), 'ต้องเซ็นชื่อในช่องลายเซ็น');
-  const ack = { workTypeId: p.workTypeId, name: text(w.name), videoSeen: true, ...(strict ? {} : { score: input.score, outOf: I.outOf, passMark: I.passMark, evidenceFileId: input.evidenceFileId }), manual: { name: I.manual.name, version: I.manual.version }, signature: input.signature, ts: toLocalStr(now), ...(input.verify ? { verify: { status: input.verify.status, at: input.verify.at } } : {}) };
-  return stamp({ ...p, workers: p.workers.map((x) => (x.id === workerId ? { ...x, ack } : x)) }, now, actor, 'ack', strict ? `${text(w.name)} ผ่านการยืนยันกับระบบฟอร์ม และลงชื่อรับทราบ` : `${text(w.name)} ผ่านแบบทดสอบ ${input.score}/${I.outOf} และลงชื่อรับทราบ`);
+  const ack = { workTypeId: p.workTypeId, name: text(w.name), videoSeen: !simple, ...(strict || simple ? {} : { score: input.score, outOf: I.outOf, passMark: I.passMark, evidenceFileId: input.evidenceFileId }), manual: { name: I.manual.name, version: I.manual.version }, signature: input.signature, ts: toLocalStr(now), ...(input.verify ? { verify: { status: input.verify.status, at: input.verify.at } } : {}) };
+  return stamp({ ...p, workers: p.workers.map((x) => (x.id === workerId ? { ...x, ack } : x)) }, now, actor, 'ack', simple ? `${text(w.name)} ลงชื่อรับทราบ` : strict ? `${text(w.name)} ผ่านการยืนยันกับระบบฟอร์ม และลงชื่อรับทราบ` : `${text(w.name)} ผ่านแบบทดสอบ ${input.score}/${I.outOf} และลงชื่อรับทราบ`);
 }
 export const ACTION_LABEL = {
   ack: 'ลูกน้องลงชื่อรับทราบ',

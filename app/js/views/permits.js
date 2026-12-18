@@ -1,7 +1,7 @@
 import { store } from '../data/store.js';
 import { app, noAccess } from '../app.js';
 import { html, raw, ic, badge, riskBadge, permitFlight, qrSvg, esc } from '../ui.js';
-import { STATUS, ROLES, ACTION_LABEL, readiness, can, canView, effectiveStatus, transition, RuleError, ackState, ackSummary, inductionOf } from '../logic/permit.js';
+import { STATUS, ROLES, ACTION_LABEL, readiness, can, canView, effectiveStatus, transition, RuleError, ackState, ackSummary, inductionOf, extrasOf } from '../logic/permit.js';
 import { fmtRange, fmtDateTime, fmtDate, fmtTime } from '../logic/dates.js';
 import { verifyLabel } from '../logic/verifyTest.js';
 import { putFile, getFile, deleteFile, prepareUpload } from '../data/files.js';
@@ -62,10 +62,10 @@ export function permitDetail({ user, params }) {
   const now = new Date(); const st = effectiveStatus(p, now); const m = maps(); const S = store.state;
   const area = m.area[p.areaId], wt = m.wt[p.workTypeId];
   const rows = p.ownJsa?.rows || []; const base = p.jsaSnapshot?.basedOn; const I = inductionOf(S.settings.induction); const sm = ackSummary(p, I);
-  const pre = S.settings.checklists.pre, close = S.settings.checklists.close;
+  const Xo = extrasOf(S.settings.extras); const pre = Xo.food ? S.settings.checklists.pre : [], close = Xo.food ? S.settings.checklists.close : [];
   const tf = typeFormOf(S.settings, p.workTypeId); const inspect = [...tf.inspect, ...confinedInspectItems(p, S.settings)]; const conf = isConfined(p); const cc = p.confined || {}; const cfgC = confinedOf(S.settings); const gas = cc.readings || []; const ppeAll = ppeListOf(S.settings);
   const ppeSel = (p.ppe || []).map((id) => ppeAll.find((x) => x.id === id)?.text).filter(Boolean);
-  const ctxx = { areas: S.areas, workTypes: S.workTypes, jsas: S.jsas, preItems: pre, inspectItems: inspect, settings: S.settings, ppeList: ppeAll, closeItems: close, now };
+  const ctxx = { areas: S.areas, workTypes: S.workTypes, jsas: S.jsas, extras: S.settings.extras, preItems: pre, inspectItems: inspect, settings: S.settings, ppeList: ppeAll, closeItems: close, now };
   const A = (a) => can(a, p, user, now).ok;
   const verifyUrl = `${app.baseUrl()}#/verify/${p.id}`;
   const act = [];
@@ -82,7 +82,7 @@ export function permitDetail({ user, params }) {
     return html`<h3 style="margin:10px 0 6px">${label}</h3><ul class="checks">${its.map((i) => html`<li class="${ticks[i.id] ? '' : 'todo'}">${ic(ticks[i.id] ? 'check' : 'clock')}<span>${i.text}${ownerTicks ? html` <small class="muted">(${ownerTicks[i.id] ? 'ฝ่ายช่างตรวจแล้ว' : 'รอฝ่ายช่างตรวจ'})</small>` : ''}</span></li>`)}</ul>`;
   });
   const tone = { approved: 'st-ok', stopped: 'st-stop', expired: 'st-expired', returned: 'st-return', closed: 'st-closed', draft: 'st-draft' }[st] || 'st-wait';
-  const photos = p.close?.photoIds || [];
+  const photos = p.close?.photoIds || []; const tplOk = !!S.settings.templates?.[p.workTypeId]?.fileId;
 
   const sg = (title, by, at) => html`<div><span class="sl">ลงชื่อ ${by ? html`<b>(ลงนามในระบบแล้ว)</b>` : '..........................................'}</span><br>${title}<br>(${by || '..........................................'})<br>วันที่ ${at ? fmtDateTime(at) : '......../......../........'}</div>`;
   const page = html`
@@ -95,15 +95,15 @@ export function permitDetail({ user, params }) {
         <div class="via">${ic('plane')}</div><div class="to"><small>พื้นที่</small><strong>${area?.name || '-'}</strong><span class="sub">${wt ? 'งาน' + wt.name : ''}</span></div></div>
       <div class="status-banner ${tone}">${ic(STATUS[st].icon)}<div>${STATUS[st].label}<p>${statusMsg(p, st)}</p></div></div>
       ${permitFlight(st)}
-      <dl class="meta"><div><dt>วันเวลา</dt><dd>${p.start ? fmtRange(p.start, p.end) : '-'}</dd></div><div><dt>JSA ของงานนี้</dt><dd>${rows.length} ขั้นตอน (ผู้รับเหมาจัดทำ)</dd></div>
-        <div><dt>เครื่องมือนำเข้า</dt><dd>${p.toolsIn ?? '-'} ชิ้น</dd></div><div><dt>ยื่นเมื่อ</dt><dd>${p.submittedAt ? fmtDateTime(p.submittedAt) : '-'}</dd></div></dl>
+      <dl class="meta"><div><dt>วันเวลา</dt><dd>${p.start ? fmtRange(p.start, p.end) : '-'}</dd></div>${Xo.jsa ? html`<div><dt>JSA ของงานนี้</dt><dd>${rows.length} ขั้นตอน (ผู้รับเหมาจัดทำ)</dd></div>` : ''}
+        ${Xo.food ? html`<div><dt>เครื่องมือนำเข้า</dt><dd>${p.toolsIn ?? '-'} ชิ้น</dd></div>` : ''}<div><dt>ยื่นเมื่อ</dt><dd>${p.submittedAt ? fmtDateTime(p.submittedAt) : '-'}</dd></div></dl>
       <div class="tear" aria-hidden="true"></div>
       <div class="stub">${qrSvg(app.makeQr, verifyUrl, 112)}<div><p><b>สแกนเพื่อตรวจสถานะ</b></p><p class="small">ตรวจได้ว่ายังใช้ได้หรือไม่ (ต้นแบบ: ใช้ได้เฉพาะเครื่องนี้ จนกว่าจะต่อฐานข้อมูล)</p></div></div>
     </article>
     ${A('submit') ? (() => { const R = readiness(p, { ...ctxx, induction: S.settings.induction }); const left = R.filter((r) => !r.done).length; return html`<div class="card ready no-print"><div class="row-flex" style="justify-content:space-between"><b>พร้อมยื่นหรือยัง</b><span class="badge ${left ? 'st-wait' : 'st-ok'}">${ic(left ? 'clock' : 'check')}<span>${left ? 'ขาดอีก ' + left + ' หัวข้อ' : 'ครบ พร้อมยื่น'}</span></span></div><ul class="ready-l">${R.map((r) => html`<li><a href="#/permit/edit/${p.id}?step=${r.step}" class="${r.done ? 'done' : 'todo'}">${ic(r.done ? 'check' : 'clock')}<span>${r.label}${r.detail ? ` · ${r.detail}` : ''}</span><small>${r.done ? 'ครบ' : 'ไปกรอก'}</small></a></li>`)}</ul></div>`; })() : ''}
     ${act.length ? html`<div class="stack no-print">${act}</div>` : (user.role === 'executive' ? html`<div class="notice info">${ic('lock')}<span>บทบาทผู้บริหาร: ดูอย่างเดียว</span></div>` : '')}
     <button class="btn no-print" data-act="print">${ic('print')}<span>พิมพ์ / บันทึกเป็น PDF</span></button>
-    <div class="btn-row no-print"><button class="btn" data-act="xlsx">${ic('file')}<span>ดาวน์โหลด Excel</span></button><button class="btn" data-act="docx">${ic('file')}<span>ดาวน์โหลด Word</span></button></div>
+    <div class="btn-row no-print">${tplOk ? html`<button class="btn blue" data-act="tpl">${ic('file')}<span>ดาวน์โหลดฟอร์มบริษัท (Excel)</span></button>` : ''}<button class="btn" data-act="xlsx">${ic('file')}<span>ดาวน์โหลด Excel (ข้อมูลทั้งหมด)</span></button><button class="btn" data-act="docx">${ic('file')}<span>ดาวน์โหลด Word</span></button></div>
 
     <details class="acc" open><summary>ผู้รับเหมาและคนงาน</summary><div>
       <dl class="kv"><dt>บริษัท</dt><dd>${p.company?.name}</dd><dt>ผู้ประสานงาน</dt><dd>${p.company?.contact} · ${p.company?.phone}</dd><dt>งาน</dt><dd>${p.description || '-'}</dd></dl>
@@ -112,11 +112,11 @@ export function permitDetail({ user, params }) {
       <div class="list">${(p.workers || []).map((w) => { const a = ackState(w, p, I); return html`<div class="item" style="box-shadow:none;flex-wrap:wrap"><span class="ico">${ic('user')}</span><span class="tx"><b>${w.name}</b><small>${w.duty || '-'}${w.ack ? ` · ลงชื่อ ${fmtDateTime(w.ack.ts)}` : ''}</small></span><span class="badge ${a.state === 'ok' ? 'st-ok' : 'st-wait'}">${ic(a.state === 'ok' ? 'check' : 'alert')}<span>${a.label}</span></span>${w.ack && (I.verify.mode !== 'off' || w.ack.verify) ? html`<span class="badge ${w.ack.verify?.status === 'pass' ? 'st-ok' : w.ack.verify?.status === 'fail' ? 'st-stop' : 'st-wait'}">${ic(w.ack.verify?.status === 'pass' ? 'check' : 'alert')}<span>${verifyLabel(w.ack.verify)}</span></span>` : ''}${w.ack?.evidenceFileId ? html`<button class="btn sm" data-file="${w.ack.evidenceFileId}">${ic('file')}<span>ดูหลักฐานผลสอบ</span></button>` : ''}${w.ack?.signature ? html`<img alt="ลายเซ็นของ ${w.name}" src="${w.ack.signature}" style="height:40px;background:#fff;border:1px solid var(--bd-soft);border-radius:8px">` : ''}</div>`; })}</div>
     </div></details>
 
-    <details class="acc" open><summary>JSA ของงานนี้ (${rows.length} ขั้นตอน)</summary><div class="stack">
+    ${Xo.jsa ? html`<details class="acc" open><summary>JSA ของงานนี้ (${rows.length} ขั้นตอน)</summary><div class="stack">
       <div class="notice warn">${ic('alert')}<span>ผู้รับเหมาจัดทำเอง — จป./ฝ่ายช่างต้องอ่านและตรวจความเหมาะสมก่อนอนุมัติ${base ? ` · เริ่มจากแบบตัวอย่าง "${esc(base.title)}"${base.status === 'approved' ? '' : ' (ฉบับร่าง)'}` : ''}</span></div>
       ${rows.length ? html`<div class="table-wrap"><table class="jsa-t"><thead><tr><th>#</th><th>ขั้นตอนงาน</th><th>อันตรายที่อาจเกิด</th><th>สาเหตุ</th><th>มาตรการป้องกัน</th></tr></thead><tbody>${rows.map((r, i) => html`<tr><td>${i + 1}</td><td>${r.step}</td><td>${r.hazard}</td><td>${r.cause || '-'}</td><td>${r.control}</td></tr>`)}</tbody></table></div>` : html`<p>ยังไม่มีข้อมูล JSA</p>`}
       <p class="small">${p.jsaAck ? 'ผู้ยื่นยืนยันแล้วว่าจัดทำ JSA และแจ้งคนงานทุกคน' : 'ผู้ยื่นยังไม่ได้ยืนยัน'}</p>
-    </div></details>
+    </div></details>` : ''}
 
     ${inspect.length || ppeSel.length ? html`<details class="acc" open><summary>ตรวจพื้นที่ตามประเภทงาน + PPE</summary><div class="stack">
       ${groupItems(inspect).map(([g, its]) => html`<div><h3 style="margin:4px 0 6px">${g || html`ฝ่ายช่างตรวจพื้นที่ก่อนเริ่มงาน${tf.formNo ? ` · แบบฟอร์ม ${esc(tf.formNo)}${tf.rev ? ' Rev.' + esc(tf.rev) : ''}` : ''}`}</h3><ul class="checks">${its.map((i) => html`<li class="${p.ownerVerify?.[i.id] ? '' : 'todo'}">${ic(p.ownerVerify?.[i.id] ? 'check' : 'clock')}<span>${i.text} <small class="muted">(${p.ownerVerify?.[i.id] ? 'ตรวจแล้ว' : 'รอฝ่ายช่างตรวจ'})</small></span></li>`)}</ul></div>`)}
@@ -132,13 +132,13 @@ export function permitDetail({ user, params }) {
       ${A('recordGas') ? html`<button class="btn primary no-print" data-act="recordGas">${ic('gauge')}<span>บันทึกค่าก๊าซ</span></button>` : ''}
     </div></details>` : ''}
 
-    <details class="acc" open><summary>เช็กลิสต์ความปลอดภัยอาหาร (ก่อนเริ่มงาน)</summary><div>
+    ${Xo.food ? html`<details class="acc" open><summary>เช็กลิสต์ความปลอดภัยอาหาร (ก่อนเริ่มงาน)</summary><div>
       <p class="small">ผู้ยื่นยืนยัน${p.ownerVerify ? ' · ฝ่ายช่างตรวจหน้างานแล้ว' : ' · ยังไม่ตรวจหน้างาน'} · ฉบับร่าง จป./ฝ่ายประกันคุณภาพต้องตรวจ</p>
       ${catGroup(pre, p.pre || {}, p.status === 'draft' ? null : (p.ownerVerify || {}))}
-    </div></details>
+    </div></details>` : ''}
 
     ${p.close ? html`<details class="acc" open><summary>ปิดงาน / ทำความสะอาดก่อนกลับมาผลิต</summary><div class="stack">
-      <dl class="kv"><dt>เครื่องมือ</dt><dd>นำเข้า ${p.toolsIn} · นำออก ${p.close.toolsOut} ${p.toolsIn === p.close.toolsOut ? '(ครบ)' : '(ไม่ตรงกัน)'}</dd><dt>ส่งปิดงาน</dt><dd>${fmtDateTime(p.close.submittedAt)} โดย ${p.close.by}</dd><dt>หมายเหตุ</dt><dd>${p.close.note || '-'}</dd></dl>
+      <dl class="kv">${Xo.food ? html`<dt>เครื่องมือ</dt><dd>นำเข้า ${p.toolsIn} · นำออก ${p.close.toolsOut} ${p.toolsIn === p.close.toolsOut ? '(ครบ)' : '(ไม่ตรงกัน)'}</dd>` : ''}<dt>ส่งปิดงาน</dt><dd>${fmtDateTime(p.close.submittedAt)} โดย ${p.close.by}</dd><dt>หมายเหตุ</dt><dd>${p.close.note || '-'}</dd></dl>
       ${catGroup(close, p.close.checks || {}, null)}
       <h3>รูปถ่ายหลังเสร็จงาน</h3><div class="thumbs" id="photos">${photos.length ? photos.map((id) => html`<button data-file="${id}" aria-label="เปิดรูป"><img alt="รูปหลังเสร็จงาน" data-ph="${id}" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></button>`) : html`<p class="small">ต้นแบบนี้ไม่มีรูป (ข้อมูลตัวอย่าง)</p>`}</div>
       ${p.closeRejectReason ? html`<div class="notice warn">${ic('alert')}<span>ครั้งก่อนไม่รับปิดงาน: ${p.closeRejectReason}</span></div>` : ''}
@@ -163,7 +163,7 @@ export function permitDetail({ user, params }) {
         <p><b>รายละเอียดของงาน</b> ${p.description || ''}</p></div>
         <div class="pf-r"><p><b>รายชื่อผู้ปฏิบัติงาน</b></p>${Array.from({ length: Math.max(5, (p.workers || []).length) }, (_, i) => html`<p>${i + 1}) ${(p.workers || [])[i]?.name || ''}</p>`)}</div></div>
       <p class="pf-sub2"><b>ผลอบรม/แบบทดสอบก่อนเข้าพื้นที่</b> (ส่วนเสริมของระบบ)</p>
-      <table><thead><tr><th>ชื่อ</th><th>ตำแหน่ง/หน้าที่</th><th>ผลแบบทดสอบ</th><th>ลงชื่อรับทราบ</th></tr></thead><tbody>${(p.workers || []).map((w) => html`<tr><td>${w.name}</td><td>${w.duty || ''}</td><td>${w.ack ? (w.ack.score != null ? `${w.ack.score}/${w.ack.outOf}` : 'ยืนยันกับระบบฟอร์ม') : '-'}</td><td>${w.ack ? html`${fmtDateTime(w.ack.ts)}${w.ack.signature ? html`<br><img alt="" src="${w.ack.signature}" style="height:26pt">` : ''}` : 'ยังไม่ลงชื่อ'}</td></tr>`)}</tbody></table>
+      <table><thead><tr><th>ชื่อ</th><th>ตำแหน่ง/หน้าที่</th><th>ผลแบบทดสอบ</th><th>ลงชื่อรับทราบ</th></tr></thead><tbody>${(p.workers || []).map((w) => html`<tr><td>${w.name}</td><td>${w.duty || ''}</td><td>${w.ack ? (w.ack.score != null ? `${w.ack.score}/${w.ack.outOf}` : w.ack.videoSeen === false ? 'ลงชื่อรับทราบ' : 'ยืนยันกับระบบฟอร์ม') : '-'}</td><td>${w.ack ? html`${fmtDateTime(w.ack.ts)}${w.ack.signature ? html`<br><img alt="" src="${w.ack.signature}" style="height:26pt">` : ''}` : 'ยังไม่ลงชื่อ'}</td></tr>`)}</tbody></table>
       ${tf.inspect.length ? html`<h2 class="pf-h">2. การตรวจสอบพื้นที่ก่อนปฏิบัติงาน (โดยผู้ควบคุมดูแลงานฝ่ายช่าง / จป.)</h2><table class="pf-yn"><thead><tr><th></th><th class="yn">ใช่</th><th class="yn">ไม่ใช่</th></tr></thead><tbody>${tf.inspect.map((i, n) => html`<tr><td>${n + 1}. ${i.text}</td><td class="yn">${(p.ownerVerify || {})[i.id] ? '☑' : '☐'}</td><td class="yn">☐</td></tr>`)}<tr><td>${tf.inspect.length + 1}. อื่น ๆ ........................................................</td><td class="yn">☐</td><td class="yn">☐</td></tr></tbody></table>` : ''}
       ${conf ? html`<h2>งานในที่อับอากาศ</h2><p>ผู้ควบคุมงาน: ${cc.supervisor || '-'} · ผู้ช่วย: ${(cc.assistants || []).filter(Boolean).join(', ') || '-'} · ผู้อนุญาต/เจ้าของงาน: ${cc.grantor || '-'}</p>
       ${groupItems(confinedInspectItems(p, S.settings)).map(([g, its]) => html`<p><b>${g}</b></p><table><tbody>${its.map((i) => html`<tr><td>${i.text}</td><td>${p.ownerVerify?.[i.id] ? '☑ พร้อม/ผ่าน' : '☐'}</td></tr>`)}</tbody></table>`)}
@@ -171,10 +171,10 @@ export function permitDetail({ user, params }) {
       <table><thead><tr><th>#</th><th>เวลา</th>${GAS_FIELDS.map((f) => html`<th>${f.label}</th>`)}<th>ผู้บันทึก</th></tr></thead><tbody>${gas.length ? gas.map((g, i) => html`<tr><td>${i + 1}</td><td>${fmtDateTime(g.time)}</td>${GAS_FIELDS.map((f) => html`<td>${g[f.key] || ''}${outOfStandard(g, S.settings).includes(f.key) ? ' (นอกเกณฑ์)' : ''}</td>`)}<td>${g.by}</td></tr>`) : html`<tr><td colspan="${GAS_FIELDS.length + 3}">ยังไม่มีบันทึก</td></tr>`}</tbody></table>` : ''}
       <h2 class="pf-h">3. อุปกรณ์ป้องกันอันตรายส่วนบุคคลที่ต้องใช้</h2><div class="pf-ppe">${ppeAll.map((x) => html`<span>${(p.ppe || []).includes(x.id) ? '☑' : '☐'} ${x.text}</span>`)}<span>☐ อื่น ๆ ..................</span></div>
       ${tf.notes ? html`<div class="pf-note"><b>หมายเหตุ</b> ${tf.notes.replace(/^หมายเหตุ\s*:?\s*/, '')}</div>` : ''}
-      <h2>JSA ของงานนี้ (ผู้รับเหมาจัดทำ — จป. ต้องตรวจ)</h2><p>กิจกรรมที่ประเมิน: ${p.description || '-'} · ผู้วิเคราะห์: ${p.ownJsa?.analyst || p.company?.contact || '-'} · วันที่: ${p.submittedAt ? fmtDateTime(p.submittedAt) : '-'}</p>
-      <table><thead><tr><th>#</th><th>ขั้นตอน</th><th>อันตรายที่อาจเกิด</th><th>สาเหตุ</th><th>มาตรการป้องกัน</th></tr></thead><tbody>${rows.map((r, i) => html`<tr><td>${i + 1}</td><td>${r.step}</td><td>${r.hazard}</td><td>${r.cause || ''}</td><td>${r.control}</td></tr>`)}</tbody></table>
-      <h2>เช็กลิสต์ความปลอดภัยอาหาร (ส่วนเสริมของระบบ)</h2><table><tbody>${pre.map((i) => html`<tr><td>${(p.pre || {})[i.id] ? '☑' : '☐'} ${i.text}</td><td>ฝ่ายช่างตรวจ: ${(p.ownerVerify || {})[i.id] ? '☑' : '☐'}</td></tr>`)}</tbody></table>
-      <p>เครื่องมือนำเข้า ${p.toolsIn ?? '-'} ชิ้น${p.close ? ` · นำออก ${p.close.toolsOut} ชิ้น` : ''}</p>
+      ${Xo.jsa ? html`<h2>JSA ของงานนี้ (ผู้รับเหมาจัดทำ — จป. ต้องตรวจ)</h2><p>กิจกรรมที่ประเมิน: ${p.description || '-'} · ผู้วิเคราะห์: ${p.ownJsa?.analyst || p.company?.contact || '-'} · วันที่: ${p.submittedAt ? fmtDateTime(p.submittedAt) : '-'}</p>
+      <table><thead><tr><th>#</th><th>ขั้นตอน</th><th>อันตรายที่อาจเกิด</th><th>สาเหตุ</th><th>มาตรการป้องกัน</th></tr></thead><tbody>${rows.map((r, i) => html`<tr><td>${i + 1}</td><td>${r.step}</td><td>${r.hazard}</td><td>${r.cause || ''}</td><td>${r.control}</td></tr>`)}</tbody></table>` : ''}
+      ${Xo.food ? html`<h2>เช็กลิสต์ความปลอดภัยอาหาร (ส่วนเสริมของระบบ)</h2><table><tbody>${pre.map((i) => html`<tr><td>${(p.pre || {})[i.id] ? '☑' : '☐'} ${i.text}</td><td>ฝ่ายช่างตรวจ: ${(p.ownerVerify || {})[i.id] ? '☑' : '☐'}</td></tr>`)}</tbody></table>` : ''}
+      ${Xo.food ? html`<p>เครื่องมือนำเข้า ${p.toolsIn ?? '-'} ชิ้น${p.close ? ` · นำออก ${p.close.toolsOut} ชิ้น` : ''}</p>` : ''}
       <h2 class="pf-h">4. ลงนาม</h2>
       <div class="sig">${sg('ผู้ขออนุญาต', p.company?.contact, p.submittedAt)}${sg('ผู้ควบคุมดูแลงานฝ่ายช่าง', p.approvals?.owner?.by, p.approvals?.owner?.at)}${sg('จป./หัวหน้างานฝ่ายช่าง (ตรวจรายการแล้วเห็นว่าปฏิบัติงานได้)', p.approvals?.safety?.by, p.approvals?.safety?.at)}</div>
       <div class="pf-close"><b>ก่อนเลิกงาน</b><div class="sig" style="grid-template-columns:repeat(2,1fr)">${sg('ผู้ขออนุญาต (ตรวจความสะอาดเรียบร้อยของพื้นที่แล้ว)', p.close?.by, p.close?.submittedAt)}${sg('จป./หัวหน้างานฝ่ายช่าง (ตรวจพื้นที่หลังปฏิบัติงาน)', p.closedBy, p.closedAt)}</div></div>
@@ -190,6 +190,7 @@ export function permitDetail({ user, params }) {
       const b = e.target.closest('[data-act]'); if (!b) return;
       const a = b.dataset.act;
       if (a === 'print') { window.print(); return; }
+      if (a === 'tpl') { try { const X = await import('./exports.js'); const cur = store.state.permits.find((x) => x.id === p.id) || p; const r = await X.downloadFilledTemplate(cur); store.audit(user, 'export', p.no, 'ฟอร์มบริษัท (Excel)'); app.toast(r.missing.length ? `ดาวน์โหลดแล้ว (ไม่พบช่อง ${r.missing.join(', ')} ในไฟล์ต้นฉบับ)` : 'ดาวน์โหลดฟอร์มบริษัทแล้ว'); } catch (x) { app.toast(x.message, 'err'); } return; }
       if (a === 'xlsx' || a === 'docx') { try { const X = await import('./exports.js'); const cur = store.state.permits.find((x) => x.id === p.id) || p; if (a === 'xlsx') await X.downloadPermitXlsx(cur); else X.downloadPermitDocx(cur); store.audit(user, 'export', p.no, a === 'xlsx' ? 'ดาวน์โหลด Excel' : 'ดาวน์โหลด Word'); } catch (x) { app.toast(x.message || 'ดาวน์โหลดไม่สำเร็จ', 'err'); } return; }
       const commit = (action, payload = {}) => {
         const next = transition(store.state.permits.find((x) => x.id === p.id), action, user, payload, { ...ctxx, now: new Date() });
@@ -212,22 +213,22 @@ export function permitDetail({ user, params }) {
         return app.ask({ title: T[0], submit: T[2], tone: T[3], body: `<div class="field"><label for="r">${T[1]} <span class="req">*</span></label><textarea class="input" id="r" name="reason" required></textarea></div>`, onSubmit: (f) => commit(a, { reason: f.reason.value }) });
       }
       if (a === 'confirmClose') return app.ask({ title: 'ยืนยันปิดงาน', submit: 'ยืนยันปิดงาน', tone: 'good', body: '<p>ตรวจแล้วว่าเครื่องมือครบ พื้นที่สะอาด และพร้อมกลับมาผลิต</p><div class="field"><label for="n">หมายเหตุ</label><input class="input" id="n" name="note"></div>', onSubmit: (f) => commit('confirmClose', { note: f.note.value }) });
-      if (a === 'requestClose') return openCloseDialog(p, close, user, commit);
+      if (a === 'requestClose') return openCloseDialog(p, close, user, commit, Xo.food);
     });
   } };
 }
 
-function openCloseDialog(p, closeItems, user, commit) {
+function openCloseDialog(p, closeItems, user, commit, food = true) {
   const ids = []; // ไฟล์ที่อัปโหลดในหน้าต่างนี้
   const d = app.ask({ title: 'ปิดงานและส่งตรวจ', submit: 'ส่งปิดงาน', tone: 'primary',
-    body: `<div class="notice info"><span>เครื่องมือที่นำเข้า: <b>${p.toolsIn}</b> ชิ้น — จำนวนที่นำออกต้องเท่ากัน</span></div>
-      <div class="field"><label for="to">จำนวนเครื่องมือที่นำออก (ชิ้น) <span class="req">*</span></label><input class="input" id="to" name="toolsOut" type="number" inputmode="numeric" min="0" required></div>
+    body: `${food ? `<div class="notice info"><span>เครื่องมือที่นำเข้า: <b>${p.toolsIn}</b> ชิ้น — จำนวนที่นำออกต้องเท่ากัน</span></div>
+      <div class="field"><label for="to">จำนวนเครื่องมือที่นำออก (ชิ้น) <span class="req">*</span></label><input class="input" id="to" name="toolsOut" type="number" inputmode="numeric" min="0" required></div>` : ''}
       ${closeItems.map((i) => `<label class="check"><input type="checkbox" name="c" value="${esc(i.id)}"><span><span class="cat">${esc(CHECK_CATS[i.cat])}</span>${esc(i.text)}</span></label>`).join('')}
       <div class="field"><label for="ph">รูปถ่ายหลังเสร็จงาน <span class="req">*</span></label><input class="input" id="ph" type="file" accept="image/*" capture="environment" multiple><span class="hint">ถ่ายให้เห็นพื้นที่หลังทำความสะอาด (ย่อรูปอัตโนมัติ)</span><div class="thumbs" id="prev"></div></div>
       <div class="field"><label for="nt">หมายเหตุ</label><input class="input" id="nt" name="note"></div>`,
     onSubmit: (f) => {
       const checks = {}; f.querySelectorAll('input[name=c]:checked').forEach((c) => { checks[c.value] = true; });
-      const t = f.toolsOut.value.trim(); const toolsOut = t === '' ? null : Number(t);
+      const t = f.toolsOut ? f.toolsOut.value.trim() : ""; const toolsOut = t === '' ? null : Number(t);
       commit('requestClose', { close: { toolsOut: Number.isInteger(toolsOut) ? toolsOut : null, checks, photoIds: ids, note: f.note.value } });
     } });
   d.querySelector('#ph').addEventListener('change', async (e) => {

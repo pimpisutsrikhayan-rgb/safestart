@@ -3,7 +3,7 @@ import { app, noAccess } from '../app.js';
 import { html, raw, ic, esc } from '../ui.js';
 import { validateMatrix, DEFAULT_MATRIX } from '../logic/risk.js';
 import { toCsv } from '../logic/csv.js';
-import { STATUS, inductionOf } from '../logic/permit.js';
+import { STATUS, inductionOf, extrasOf } from '../logic/permit.js';
 import { VERIFY_MODES, checkVerifyUrl } from '../logic/verifyTest.js';
 import { fmtDateTime, toLocalStr } from '../logic/dates.js';
 import { newId, CHECK_CATS, DEMO_USERS } from '../data/seed.js';
@@ -62,6 +62,12 @@ export function admin({ user }) {
         <h3>ปิดงาน / ก่อนกลับมาผลิต</h3><div id="close-rows">${chkRows('close')}</div><button class="btn sm" type="button" data-addrow="close">${ic('plus')}<span>เพิ่มรายการ</span></button>
         <p class="err-t" id="che" role="alert" hidden></p><button class="btn good" type="submit">บันทึกเช็กลิสต์</button></form></div></details>
 
+    <details class="acc"><summary>ส่วนเสริมของระบบ (นอกเหนือจากฟอร์มบริษัท)</summary><div class="stack">
+      <p class="small">ฟอร์มกระดาษของบริษัทไม่มีส่วนเหล่านี้ จึงปิดไว้เป็นค่าเริ่มต้นเพื่อให้กรอกง่าย เปิดได้เมื่อ จป./ที่ปรึกษาต้องการ</p>
+      ${(() => { const X = extrasOf(S.settings.extras); return html`<label class="check${X.jsa ? ' on' : ''}"><input type="checkbox" data-extra="jsa" ${X.jsa ? 'checked' : ''}><span>JSA ที่ผู้รับเหมากรอกเองในใบขออนุญาต</span></label>
+      <label class="check${X.food ? ' on' : ''}"><input type="checkbox" data-extra="food" ${X.food ? 'checked' : ''}><span>เช็กลิสต์ความปลอดภัยอาหาร + นับเครื่องมือเข้า/ออก</span></label>`; })()}
+      <label class="check${I.exam === false ? '' : ' on'}"><input type="checkbox" data-extra="exam" ${I.exam === false ? '' : 'checked'}><span>ลูกน้องต้องดูวิดีโอ + ทำแบบทดสอบก่อนเซ็นชื่อ (ปิด = เลือกชื่อ ติ๊กรับทราบ แล้วเซ็น)</span></label></div></details>
+
     <details class="acc"><summary>แบบฟอร์มตามประเภทงาน + PPE + ไฟล์ตั้งค่า</summary><div class="stack">
       <div class="notice info">${ic('lock')}<span>ข้อความจริงของบริษัท (รายการตรวจหน้างาน, PPE, ค่ามาตรฐานก๊าซ) ไม่อยู่ในโค้ดสาธารณะ — นำเข้าจาก "ไฟล์ตั้งค่า" ที่เตรียมไว้ หรือพิมพ์เองด้านล่าง · ฉบับร่าง จป. ต้องตรวจก่อนใช้จริง</span></div>
       <div class="field"><label for="cfgf">นำเข้าไฟล์ตั้งค่า (JSON)</label><input class="input" id="cfgf" type="file" accept="application/json,.json"><span class="hint">ระบบจะตรวจไฟล์และสรุปให้ดูก่อน ยังไม่บันทึกจนกว่าจะกดยืนยัน · ส่วนที่ไม่มีในไฟล์คงค่าเดิม</span></div>
@@ -86,6 +92,12 @@ export function admin({ user }) {
       <button class="btn danger" id="reset">${ic('trash')}<span>ล้างทั้งหมดและเริ่มข้อมูลตัวอย่างใหม่</span></button></div></details>`,
     mount(el) {
       const toast = app.toast;
+      el.querySelectorAll('[data-extra]').forEach((c) => c.addEventListener('change', () => {
+        const k = c.dataset.extra; const s = store.state.settings;
+        const next = k === 'exam' ? { ...s, induction: { ...inductionOf(s.induction), exam: c.checked } } : { ...s, extras: { ...extrasOf(s.extras), [k]: c.checked } };
+        store.commit({ settings: next }, [{ actor: user.name, role: user.role, action: 'settingsExtras', target: `${k}=${c.checked ? 'เปิด' : 'ปิด'}` }]);
+        c.closest('.check').classList.toggle('on', c.checked); toast('บันทึกแล้ว');
+      }));
       el.querySelector('#mfrm')?.addEventListener('click', () => { const i = inductionOf(store.state.settings.induction); store.commit({ settings: { ...store.state.settings, induction: { ...i, manual: { ...i.manual, fileId: '', fileName: '' } } } }, [{ actor: user.name, role: user.role, action: 'settingsInduction', target: 'คู่มือ', note: 'เอาไฟล์ออก' }]); app.refresh(); });
       el.querySelector('#indf').addEventListener('submit', async (e) => {
         e.preventDefault(); const f = e.target; const err = el.querySelector('#inde'); const cur = inductionOf(store.state.settings.induction);
@@ -142,9 +154,10 @@ export function admin({ user }) {
         toast('บันทึกเช็กลิสต์แล้ว (มีผลกับใบที่ยื่นใหม่)'); app.refresh();
       });
       // แบบฟอร์มตามประเภทงาน + ไฟล์ตั้งค่า
-      const commitCfg = (cfg, note) => {
-        const { settings, summary } = applyConfig(store.state.settings, cfg, store.state.workTypes, newId);
-        store.commit({ settings }, [{ actor: user.name, role: user.role, action: 'settingsConfig', target: 'ไฟล์ตั้งค่า', note: `${note}: PPE ${summary.ppe}, ประเภทงาน ${summary.types}, ข้อตรวจ ${summary.inspect}${summary.confined ? ', ค่าอับอากาศ' : ''}` }]);
+      const commitCfg = async (cfg, note) => {
+        const { settings, summary, files } = applyConfig(store.state.settings, cfg, store.state.workTypes, newId);
+        for (const f of files) { const bin = atob(f.b64); const u8 = Uint8Array.from(bin, (c) => c.charCodeAt(0)); await putFile(f.id, new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${f.id}.xlsx`); }
+        store.commit({ settings }, [{ actor: user.name, role: user.role, action: 'settingsConfig', target: 'ไฟล์ตั้งค่า', note: `${note}: PPE ${summary.ppe}, ประเภทงาน ${summary.types}, ข้อตรวจ ${summary.inspect}${summary.confined ? ', ค่าอับอากาศ' : ''}${summary.templates ? `, ไฟล์ต้นฉบับ ${summary.templates}` : ''}` }]);
         toast('บันทึกแล้ว (มีผลกับใบที่ยื่นใหม่/ตรวจใหม่)'); app.refresh();
       };
       el.querySelector('#cfg-ex').addEventListener('click', () => app.download('safestart-config-example.json', JSON.stringify(exampleConfig(store.state.workTypes), null, 2), 'application/json'));
@@ -154,7 +167,7 @@ export function admin({ user }) {
         const errs = validateConfig(cfg, store.state.workTypes);
         if (errs.length) { app.ask({ title: 'ไฟล์ตั้งค่าไม่ถูกต้อง', body: `<ul style="padding-left:18px;list-style:disc">${errs.slice(0, 8).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`, submit: 'ปิด', onSubmit: () => {} }); e.target.value = ''; return; }
         const { summary } = applyConfig(store.state.settings, cfg, store.state.workTypes, newId);
-        app.ask({ title: 'นำเข้าไฟล์ตั้งค่า?', submit: 'นำเข้า', tone: 'good', body: `<p>ไฟล์ "${esc(file.name)}" จะอัปเดต: PPE ${summary.ppe} รายการ · ${summary.types} ประเภทงาน (ข้อตรวจรวม ${summary.inspect} ข้อ)${summary.confined ? ' · ค่าตั้งค่างานอับอากาศ' : ''}</p><p class="small">ส่วนที่ไม่มีในไฟล์คงค่าเดิม · มีบันทึกในประวัติการแก้ไข</p>`, onSubmit: () => commitCfg(cfg, `นำเข้า ${file.name}`) });
+        app.ask({ title: 'นำเข้าไฟล์ตั้งค่า?', submit: 'นำเข้า', tone: 'good', body: `<p>ไฟล์ "${esc(file.name)}" จะอัปเดต: PPE ${summary.ppe} รายการ · ${summary.types} ประเภทงาน (ข้อตรวจรวม ${summary.inspect} ข้อ)${summary.confined ? ' · ค่าตั้งค่างานอับอากาศ' : ''}${summary.templates ? ` · ไฟล์ฟอร์มต้นฉบับ ${summary.templates} ประเภท` : ''}</p><p class="small">ส่วนที่ไม่มีในไฟล์คงค่าเดิม · มีบันทึกในประวัติการแก้ไข</p>`, onSubmit: () => commitCfg(cfg, `นำเข้า ${file.name}`).catch((x) => toast(x.message, 'err')) });
       });
       el.querySelector('#tff').addEventListener('submit', (e) => {
         e.preventDefault(); const f = el.querySelector('#tff');
@@ -165,7 +178,7 @@ export function admin({ user }) {
           const g = (k) => c.querySelector(`[data-k=${k}]`).value;
           typeForms[c.dataset.wt] = { formNo: g('formNo'), rev: g('rev'), notes: g('notes'), inspect: g('inspect').split('\n'), ppe: [...c.querySelectorAll('[data-ppe]:checked')].map((x) => byId.get(x.dataset.ppe)).filter((t) => ppeLines.includes(t)) };
         }
-        try { commitCfg({ app: 'safestart-config', version: 1, ppeList: ppeLines, typeForms }, 'แก้ในหน้าตั้งค่า'); } catch (x) { toast(x.message, 'err'); }
+        commitCfg({ app: 'safestart-config', version: 1, ppeList: ppeLines, typeForms }, 'แก้ในหน้าตั้งค่า').catch((x) => toast(x.message, 'err'));
       });
       // สำรอง/ส่งออก
       el.querySelector('#bk').addEventListener('click', async () => { const data = await store.exportAll(el.querySelector('#withfiles').checked); app.download(`safestart-backup-${toLocalStr(new Date()).slice(0, 10)}.json`, JSON.stringify(data), 'application/json'); store.audit(user, 'backup', 'ข้อมูลทั้งหมด', el.querySelector('#withfiles').checked ? 'รวมไฟล์แนบ' : 'ไม่รวมไฟล์แนบ'); });

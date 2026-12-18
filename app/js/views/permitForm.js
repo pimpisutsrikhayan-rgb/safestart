@@ -1,7 +1,7 @@
 import { store } from '../data/store.js';
 import { app, noAccess } from '../app.js';
 import { html, raw, ic, flight, esc, qrSvg } from '../ui.js';
-import { validateSubmit, readiness, clonePermitDraft, can, transition, RuleError, ackState, ackSummary, inductionOf } from '../logic/permit.js';
+import { validateSubmit, readiness, clonePermitDraft, can, transition, RuleError, ackState, ackSummary, inductionOf, extrasOf } from '../logic/permit.js';
 import { matchForWorkType, jsaToRows } from '../logic/jsa.js';
 import { ppeListOf, typeFormOf } from '../logic/config.js';
 import { isConfined, blankConfined } from '../logic/confined.js';
@@ -42,7 +42,7 @@ export function permitForm({ user, params, query, mode }) {
   const mine = S.permits.filter((x) => x.createdBy === user.id).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const showCopy = mode !== 'edit' && !query.from && !p.no && mine.length > 0 && step === 1;
   const combine = () => { p.start = dt.sd && dt.st ? `${dt.sd}T${dt.st}` : ''; p.end = dt.ed && dt.et ? `${dt.ed}T${dt.et}` : ''; };
-  const ctxx = () => ({ areas: S.areas, workTypes: S.workTypes, jsas: store.state.jsas, induction: store.state.settings.induction, preItems: store.state.settings.checklists.pre, ppeList: ppeListOf(store.state.settings), closeItems: [], now: new Date() });
+  const ctxx = () => ({ areas: S.areas, workTypes: S.workTypes, jsas: store.state.jsas, induction: store.state.settings.induction, extras: store.state.settings.extras, preItems: store.state.settings.checklists.pre, ppeList: ppeListOf(store.state.settings), closeItems: [], now: new Date() });
 
   function save(entryNote) {
     combine(); p.updatedAt = toLocalStr(new Date());
@@ -107,9 +107,9 @@ export function permitForm({ user, params, query, mode }) {
         }
         if (step === 3) {
           const matches = matchForWorkType(store.state.jsas, p.workTypeId);
-          const pre = store.state.settings.checklists.pre; const rows = p.ownJsa?.rows || [];
+          const pre = store.state.settings.checklists.pre; const rows = p.ownJsa?.rows || []; const X = extrasOf(store.state.settings.extras);
           return html`
-          <h2 class="stepper-t">JSA ของงานนี้ (ทำใหม่ทุกครั้ง)</h2>
+          ${X.jsa ? html`<h2 class="stepper-t">JSA ของงานนี้ (ทำใหม่ทุกครั้ง)</h2>
           <p class="small" style="margin-bottom:8px">เขียนทีละขั้นตอน: ทำอะไร → อันตรายคืออะไร → ควบคุมอย่างไร (ไม่ต้องให้คะแนนความเสี่ยง)</p>
           ${matches.length ? html`<div class="card soft"><p class="small" style="margin-bottom:6px">เริ่มจากแบบตัวอย่างของบริษัทได้ แล้วแก้ให้ตรงงานจริง:</p>${matches.map((j) => html`<button class="btn sm blue" type="button" data-copy="${j.id}" style="margin:2px 0">${ic('file')}<span>คัดลอกจาก "${j.title}" ${j.status === 'approved' ? '' : '(ฉบับร่าง)'}</span></button>`)}</div>${matches.some((j) => j.status !== 'approved') ? DRAFT_NOTE : ''}` : (p.workTypeId ? html`<div class="notice info">${ic('alert')}<span>ยังไม่มีแบบตัวอย่างของบริษัทสำหรับงานประเภทนี้ — เขียนเองได้เลย</span></div>` : html`<div class="notice warn">${ic('alert')}<span>ยังไม่ได้เลือกประเภทงาน (ขั้นที่ 1)</span></div>`)}
           <div class="field"><label for="an">ผู้วิเคราะห์ JSA</label><input class="input" id="an" data-f="ownJsa.analyst" value="${p.ownJsa?.analyst || p.company?.contact || ''}"><span class="hint">ถ้าเว้นไว้ ระบบใช้ชื่อผู้ประสานงาน · วันที่ใช้วันที่ยื่นคำขอ</span></div>
@@ -120,7 +120,7 @@ export function permitForm({ user, params, query, mode }) {
             <div class="field"><label>สาเหตุที่ก่อให้เกิดความผิดพลาด</label><textarea class="input" data-r="${i}:cause" placeholder="เช่น ไม่ได้ตรวจก่อนเริ่ม / เร่งทำงาน">${r.cause || ''}</textarea></div></div>`)}
           ${fieldErr('ownJsa')}
           <button class="btn" data-addrow type="button">${ic('plus')}<span>เพิ่มขั้นตอน</span></button>
-          <label class="check${p.jsaAck ? ' on' : ''}${errors.some((e) => e.field === 'jsaAck') ? ' err' : ''}" style="margin-top:10px"><input type="checkbox" data-f="jsaAck" ${p.jsaAck ? 'checked' : ''}><span>ข้าพเจ้าจัดทำ JSA ของงานนี้และแจ้งคนงานทุกคนแล้ว</span></label>${fieldErr('jsaAck')}
+          <label class="check${p.jsaAck ? ' on' : ''}${errors.some((e) => e.field === 'jsaAck') ? ' err' : ''}" style="margin-top:10px"><input type="checkbox" data-f="jsaAck" ${p.jsaAck ? 'checked' : ''}><span>ข้าพเจ้าจัดทำ JSA ของงานนี้และแจ้งคนงานทุกคนแล้ว</span></label>${fieldErr('jsaAck')}` : ''}
           ${isConfined(p) ? (() => { p.confined ??= blankConfined(); const c = p.confined; c.assistants = [0, 1, 2].map((i) => c.assistants?.[i] || ''); return html`<h2 class="stepper-t" style="margin-top:18px">ข้อมูลงานในที่อับอากาศ</h2>
           <p class="small" style="margin-bottom:8px">ผู้ปฏิบัติงานไม่เกิน 6 คนต่อใบ · ใบรับรองรายคนและรายการความพร้อม ฝ่ายช่างจะตรวจตอนอนุมัติ · ค่าก๊าซบันทึกหลังใบอนุมัติแล้ว</p>
           <div class="field${cls('confined.supervisor')}"><label for="cs">ผู้ควบคุมงานในที่อับอากาศ (อยู่หน้างานตลอด) <span class="req">*</span></label><input class="input" id="cs" data-f="confined.supervisor" value="${c.supervisor || ''}">${fieldErr('confined.supervisor')}</div>
@@ -129,10 +129,10 @@ export function permitForm({ user, params, query, mode }) {
           ${(() => { const list = ppeListOf(store.state.settings); if (!list.length) return ''; const rec = new Set(typeFormOf(store.state.settings, p.workTypeId).ppe); return html`<h2 class="stepper-t" style="margin-top:18px">อุปกรณ์ป้องกันส่วนบุคคล (PPE)</h2>
           <p class="small" style="margin-bottom:8px">เลือกอุปกรณ์ที่คนงานจะใช้ในงานนี้ ${rec.size ? '(ป้าย "แนะนำ" = ตามประเภทงานที่เลือก)' : ''} · ฉบับร่าง จป. ต้องตรวจรายการก่อนใช้</p>
           ${list.map((i) => html`<label class="check${(p.ppe || []).includes(i.id) ? ' on' : ''}"><input type="checkbox" data-ppe="${i.id}" ${(p.ppe || []).includes(i.id) ? 'checked' : ''}><span>${i.text}${rec.has(i.id) ? html` <small class="muted">· แนะนำ</small>` : ''}</span></label>`)}${fieldErr('ppe')}`; })()}
-          <h2 class="stepper-t" style="margin-top:18px">เช็กลิสต์ความปลอดภัยอาหาร (ก่อนเริ่มงาน)</h2>
+          ${X.food ? html`<h2 class="stepper-t" style="margin-top:18px">เช็กลิสต์ความปลอดภัยอาหาร (ก่อนเริ่มงาน)</h2>
           <p class="small" style="margin-bottom:8px">ฉบับร่าง จป./ฝ่ายประกันคุณภาพต้องตรวจรายการก่อนใช้ — ฝ่ายช่างจะตรวจหน้างานซ้ำอีกครั้งตอนอนุมัติ</p>
           <div class="field${cls('toolsIn')}"><label for="ti">จำนวนเครื่องมือที่นำเข้าพื้นที่ (ชิ้น) <span class="req">*</span></label><input class="input" id="ti" data-num="toolsIn" type="number" inputmode="numeric" min="0" value="${p.toolsIn ?? ''}"><span class="hint">ตอนปิดงานต้องนำออกครบเท่านี้</span>${fieldErr('toolsIn')}</div>
-          ${Object.entries(CHECK_CATS).map(([cat, label]) => { const its = pre.filter((i) => i.cat === cat); return its.length ? html`<h3 style="margin:10px 0 6px">${label}</h3>${its.map((i) => html`<label class="check${p.pre?.[i.id] ? ' on' : ''}"><input type="checkbox" data-pre="${i.id}" ${p.pre?.[i.id] ? 'checked' : ''}><span>${i.text}</span></label>${fieldErr(`pre.${i.id}`)}`)}` : ''; })}`;
+          ${Object.entries(CHECK_CATS).map(([cat, label]) => { const its = pre.filter((i) => i.cat === cat); return its.length ? html`<h3 style="margin:10px 0 6px">${label}</h3>${its.map((i) => html`<label class="check${p.pre?.[i.id] ? ' on' : ''}"><input type="checkbox" data-pre="${i.id}" ${p.pre?.[i.id] ? 'checked' : ''}><span>${i.text}</span></label>${fieldErr(`pre.${i.id}`)}`)}` : ''; })}` : ''}`;
         }
         // step 4 (ทบทวนและยื่น)
         combine();
@@ -142,7 +142,7 @@ export function permitForm({ user, params, query, mode }) {
           <dl class="kv card"><dt>บริษัท</dt><dd>${p.company?.name || '-'}</dd><dt>ผู้ประสานงาน</dt><dd>${p.company?.contact || '-'} · ${p.company?.phone || '-'}</dd>
           <dt>พื้นที่</dt><dd>${m.area[p.areaId]?.name || '-'}</dd><dt>ประเภทงาน</dt><dd>${m.wt[p.workTypeId]?.name || '-'}</dd><dt>ลักษณะงาน</dt><dd>${p.description || '-'}</dd><dt>วันเวลา</dt><dd>${p.start && p.end ? fmtRange(p.start, p.end) : '-'}</dd>
           <dt>คนงาน</dt><dd>${(p.workers || []).map((w) => w.name).filter(Boolean).join(', ') || '-'} (ลงชื่อรับทราบครบ ${sm.ok}/${sm.total} คน)</dd>
-          <dt>JSA</dt><dd>${(p.ownJsa?.rows || []).length} ขั้นตอน</dd><dt>PPE</dt><dd>${(p.ppe || []).map((id) => ppeListOf(store.state.settings).find((x) => x.id === id)?.text).filter(Boolean).join(', ') || '-'}</dd><dt>เครื่องมือเข้า</dt><dd>${p.toolsIn ?? '-'} ชิ้น</dd></dl>
+          ${extrasOf(store.state.settings.extras).jsa ? html`<dt>JSA</dt><dd>${(p.ownJsa?.rows || []).length} ขั้นตอน</dd>` : ''}<dt>PPE</dt><dd>${(p.ppe || []).map((id) => ppeListOf(store.state.settings).find((x) => x.id === id)?.text).filter(Boolean).join(', ') || '-'}</dd>${extrasOf(store.state.settings.extras).food ? html`<dt>เครื่องมือเข้า</dt><dd>${p.toolsIn ?? '-'} ชิ้น</dd>` : ''}</dl>
           <p class="small">เมื่อยื่นแล้ว ฝ่ายช่างจะตรวจหน้างานและอนุมัติ จากนั้น จป. อนุมัติ ข้อมูลของคุณจะถูกบันทึกประวัติการแก้ไข</p>`;
       }
 
@@ -152,7 +152,7 @@ export function permitForm({ user, params, query, mode }) {
           <a class="link" href="#/permits">← ออกจากฟอร์ม (ร่างที่บันทึกไว้จะอยู่ในรายการ)</a>
           <div><p class="small">${mode === 'edit' ? p.no : 'ขอใบอนุญาตใหม่'}</p><h1>ขั้นที่ ${step} จาก ${LAST} · ${['ข้อมูลทั่วไป', 'คนงานและการลงชื่อรับทราบ', 'JSA และเช็กลิสต์', 'ทบทวนและยื่น'][step - 1]}</h1></div>
           ${p.status === 'returned' ? html`<div class="notice warn">${ic('return')}<span><b>ถูกตีกลับ:</b> ${p.returnedReason}</span></div>` : ''}
-          ${flight(STEPS, step - 1)}
+          ${flight(STEPS.map((s, i) => (i === 2 && !extrasOf(store.state.settings.extras).jsa ? 'PPE' : s)), step - 1)}
           ${errors.length && step < LAST ? html`<div class="notice err" role="alert">${ic('alert')}<span>กรอกให้ครบ ${errors.length} จุดที่มีกรอบแดง ก่อนไปขั้นต่อไป</span></div>` : ''}
           <form id="ff" novalidate>${body()}</form>
           ${step < LAST ? readyCard() : ''}
