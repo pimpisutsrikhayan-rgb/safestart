@@ -1,0 +1,84 @@
+// ประทับข้อมูลลงไฟล์ PDF ต้นฉบับของบริษัท ตาม "แผนที่พิกัด" (pdfMap) ที่มากับไฟล์ตั้งค่า
+// ในโค้ดไม่มีข้อความ/พิกัดจริงของบริษัท — ฟังก์ชัน buildPdfOps ล้วน (ทดสอบด้วย Node ได้) ส่วน fillPdf รับไลบรารีเข้ามา
+// พิกัดเป็นจุด (pt) นับจากมุมซ้ายบนของหน้า: y ของข้อความ = เส้นฐานตัวอักษร, y ของช่องติ๊ก = กึ่งกลางช่อง
+import { shortDate, shortTime } from './templateFill.js';
+import { parseLocal } from './dates.js';
+
+const p2 = (n) => String(n).padStart(2, '0');
+const norm = (s) => String(s || '').replace(/\s+/g, '');
+const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 3000;
+const isPt = (v) => !!v && typeof v === 'object' && num(v.x) && num(v.y) && (v.w === undefined || num(v.w)) && (v.size === undefined || num(v.size));
+const isPts = (v, n) => Array.isArray(v) && v.length === n && v.every(isPt);
+
+/** ตรวจ pdfMap → รายการข้อผิดพลาด (ว่าง = ใช้ได้) */
+export function validatePdfMap(m) {
+  const e = []; if (!m || typeof m !== 'object') return ['pdfMap ต้องเป็นอ็อบเจ็กต์'];
+  if (m.size !== undefined && !num(m.size)) e.push('pdfMap.size ต้องเป็นตัวเลข');
+  for (const k of ['company', 'dateFrom', 'dateTo', 'phone', 'timeFrom', 'timeTo', 'place', 'desc']) if (m[k] !== undefined && !isPt(m[k])) e.push(`pdfMap.${k} ต้องเป็น {x,y}`);
+  for (const k of ['workers', 'inspect']) if (m[k] !== undefined && !(Array.isArray(m[k]) && m[k].every(isPt))) e.push(`pdfMap.${k} ต้องเป็นรายการ {x,y}`);
+  if (m.inspectNo !== undefined && !(Array.isArray(m.inspectNo) && m.inspectNo.every(isPt))) e.push('pdfMap.inspectNo ต้องเป็นรายการ {x,y}');
+  if (m.ppe !== undefined && !(m.ppe && typeof m.ppe === 'object' && Object.values(m.ppe).every(isPt))) e.push('pdfMap.ppe ต้องเป็น {ข้อความ PPE: {x,y}}');
+  if (m.sign !== undefined) {
+    if (!m.sign || typeof m.sign !== 'object') e.push('pdfMap.sign ต้องเป็นอ็อบเจ็กต์');
+    else for (const [k, v] of Object.entries(m.sign)) { if (/Date$/.test(k) ? !isPts(v, 3) : k === 'closeCheck' ? !isPts(v, 2) : !isPt(v)) e.push(`pdfMap.sign.${k} รูปแบบไม่ถูกต้อง`); }
+  }
+  return e;
+}
+
+/** d เหมือน buildOps (templateFill) → [{kind:'text',x,y,w,size,text} | {kind:'tick',x,y}] */
+export function buildPdfOps(m, d) {
+  const ops = []; const size0 = m.size || 11;
+  const text = (pt, v) => { const t = String(v ?? '').trim(); if (pt && t) ops.push({ kind: 'text', x: pt.x, y: pt.y, w: pt.w, size: pt.size || size0, text: t }); };
+  const tick = (pt) => { if (pt) ops.push({ kind: 'tick', x: pt.x, y: pt.y }); };
+  text(m.company, d.company); text(m.dateFrom, shortDate(d.start)); text(m.dateTo, shortDate(d.end)); text(m.phone, d.phone);
+  text(m.timeFrom, shortTime(d.start)); text(m.timeTo, shortTime(d.end)); text(m.place, d.place); text(m.desc, d.desc);
+  (m.workers || []).forEach((pt, i) => text(pt, (d.workers || [])[i]));
+  (m.inspect || []).forEach((pt, i) => { if ((d.inspectYes || [])[i]) tick(pt); });
+  const want = new Set((d.ppeTexts || []).map(norm));
+  for (const [t, pt] of Object.entries(m.ppe || {})) if (want.has(norm(t))) tick(pt);
+  const s = m.sign || {};
+  const dated = (pts, at) => { const dt = parseLocal(at); if (!pts || !dt) return; [p2(dt.getDate()), p2(dt.getMonth() + 1), String(dt.getFullYear() + 543)].forEach((v, i) => text(pts[i], v)); };
+  text(s.requesterName, d.requester); dated(s.requesterDate, d.requesterAt);
+  text(s.ownerName, d.owner); dated(s.ownerDate, d.ownerAt);
+  text(s.safetyName, d.safety); dated(s.safetyDate, d.safetyAt);
+  text(s.closeRequester, d.closeBy); text(s.closeSafety, d.closedBy);
+  if (s.closeCheck && d.closedAt) { text(s.closeCheck[0], shortDate(d.closedAt)); text(s.closeCheck[1], shortTime(d.closedAt)); }
+  return ops;
+}
+
+const isThai = (ch) => /[\u0E00-\u0E7F]/.test(ch);
+/** แบ่งข้อความเป็นช่วงไทย/อื่น ๆ (ฟอนต์ที่แนบมาแยกชุดอักษร ไทย กับ ละติน) */
+export const splitRuns = (s) => { const out = []; for (const ch of s) { const t = isThai(ch); if (out.length && out[out.length - 1].thai === t) out[out.length - 1].s += ch; else out.push({ thai: t, s: ch }); } return out; };
+
+/**
+ * ประทับลง PDF  lib = { PDFDocument, rgb, fontkit, ops: {beginText,endText,setFontAndSize,setTextMatrix,showText,setFillingColor}, PDFHexString }
+ * fonts = { thai: Uint8Array(TTF), latin: Uint8Array(TTF) } — คืน { bytes }
+ * วางทีละ glyph ตามตำแหน่งที่ fontkit คำนวณ (GPOS) เพื่อให้สระ/วรรณยุกต์ไทยซ้อนกันถูกที่
+ */
+export async function fillPdf(pdfBytes, ops, lib, fonts) {
+  const { PDFDocument, rgb, PDFHexString, ops: O } = lib; const doc = await PDFDocument.load(pdfBytes); doc.registerFontkit(lib.fontkit);
+  const mk = async (bytes) => ({ pdf: await doc.embedFont(bytes, { subset: false }), fk: lib.fontkit.create(bytes) });
+  const F = { thai: await mk(fonts.thai), latin: await mk(fonts.latin) };
+  const page = doc.getPages()[0]; const H = page.getHeight(); const ink = rgb(0.05, 0.1, 0.45);
+  const layout = (r) => { const f = F[r.thai ? 'thai' : 'latin']; const l = f.fk.layout(r.s); return { f, l, k: 1 / f.fk.unitsPerEm }; };
+  const widthOf = (runs, size) => runs.reduce((a, r) => { const { l, k } = layout(r); return a + l.positions.reduce((s, p) => s + p.xAdvance, 0) * k * size; }, 0);
+  for (const o of ops) {
+    if (o.kind === 'tick') { // ✓ วาดด้วยเส้น ไม่พึ่งฟอนต์
+      const s = 4.2; const y = H - o.y;
+      page.drawLine({ start: { x: o.x - s, y: y + 0.2 * s }, end: { x: o.x - s * 0.35, y: y - s * 0.75 }, thickness: 1.5, color: ink });
+      page.drawLine({ start: { x: o.x - s * 0.35, y: y - s * 0.75 }, end: { x: o.x + s, y: y + s * 0.95 }, thickness: 1.5, color: ink });
+      continue;
+    }
+    const runs = splitRuns(o.text); let size = o.size; const w0 = widthOf(runs, size); if (o.w && w0 > o.w) size = Math.max(6, size * o.w / w0);
+    let x = o.x;
+    for (const r of runs) {
+      const { f, l, k } = layout(r); page.setFont(f.pdf);
+      l.glyphs.forEach((g, i) => {
+        const p = l.positions[i]; const gx = x + p.xOffset * k * size; const gy = H - o.y + p.yOffset * k * size;
+        page.pushOperators(O.beginText(), O.setFillingColor(ink), O.setFontAndSize(page.fontKey, size), O.setTextMatrix(1, 0, 0, 1, gx, gy), O.showText(PDFHexString.of(g.id.toString(16).padStart(4, '0'))), O.endText());
+        x += p.xAdvance * k * size;
+      });
+    }
+  }
+  return { bytes: await doc.save() };
+}

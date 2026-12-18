@@ -349,6 +349,20 @@ await go('#/permit/edit/' + sp + '?step=4'); await page.waitForTimeout(250); awa
 await go('#/permit/' + sp); await page.waitForTimeout(300);
 { const tx = await text(); ok((await stateNow()).permits.find((x) => x.id === sp).status === 'pending_owner' && !tx.includes('JSA ของงานนี้') && !tx.includes('เช็กลิสต์ความปลอดภัยอาหาร'), 'ยื่นผ่านโดยไม่มี JSA/เช็กลิสต์ และหน้ารายละเอียดไม่แสดงส่วนเสริม'); }
 
+console.log('7h. ปุ่ม PDF ฟอร์มบริษัท: นำเข้าไฟล์ตั้งค่าที่มี PDF (ไฟล์สมมติที่สร้างเอง) → ประทับข้อมูล');
+{
+  const P = await import(fileURLToPath(new URL('../app/vendor/pdf-lib.esm.min.mjs', import.meta.url)));
+  const pd = await P.PDFDocument.create(); pd.addPage([612, 792]); const pdfB64 = Buffer.from(await pd.save()).toString('base64');
+  await role('แอดมิน'); await go('#/admin'); await page.waitForTimeout(300); await page.locator('summary:has-text("แบบฟอร์มตามประเภทงาน")').click();
+  const cfg = { app: 'safestart-config', version: 1, templates: { general: { xlsx: 'QUJD'.repeat(40), map: { company: 'B7' }, pdf: pdfB64, pdfMap: { size: 11, company: { x: 60, y: 100, w: 200 }, workers: [{ x: 60, y: 130 }], inspect: [{ x: 300, y: 150 }], ppe: {}, sign: { requesterName: { x: 60, y: 200 } } } } } };
+  await page.setInputFiles('#cfgf', { name: 'cfg-pdf.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(cfg)) }); await page.waitForTimeout(300);
+  await click('dialog button[type=submit]'); await page.waitForTimeout(600);
+  await role('ผู้รับเหมา (หัวหน้า)'); await go('#/permit/' + sp); await page.waitForSelector('[data-act=tplpdf]');
+  ok(true, 'หลังนำเข้า มีปุ่ม "ดาวน์โหลดฟอร์มบริษัท (PDF)"');
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), click('[data-act=tplpdf]')]);
+  const buf = readFileSync(await dl.path()); ok(buf.slice(0, 5).toString() === '%PDF-' && buf.length > 1000 , 'ได้ไฟล์ PDF ที่ประทับข้อมูลแล้ว (' + buf.length + ' ไบต์)');
+}
+
 console.log('8. หน้าอื่น และความปลอดภัย XSS');
 await role('ผู้รับเหมา (หัวหน้า)'); await go('#/permit/new');
 await page.fill('[data-f="company.name"]', '<img src=x onerror="window.__xss=1">'); await page.fill('[data-f="company.contact"]', 'ก'); await page.fill('[data-f="company.phone"]', '0800000000'); await click('[data-nav=save]'); await page.waitForTimeout(300);

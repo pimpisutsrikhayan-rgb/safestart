@@ -82,7 +82,7 @@ export function permitDetail({ user, params }) {
     return html`<h3 style="margin:10px 0 6px">${label}</h3><ul class="checks">${its.map((i) => html`<li class="${ticks[i.id] ? '' : 'todo'}">${ic(ticks[i.id] ? 'check' : 'clock')}<span>${i.text}${ownerTicks ? html` <small class="muted">(${ownerTicks[i.id] ? 'ฝ่ายช่างตรวจแล้ว' : 'รอฝ่ายช่างตรวจ'})</small>` : ''}</span></li>`)}</ul>`;
   });
   const tone = { approved: 'st-ok', stopped: 'st-stop', expired: 'st-expired', returned: 'st-return', closed: 'st-closed', draft: 'st-draft' }[st] || 'st-wait';
-  const photos = p.close?.photoIds || []; const tplOk = !!S.settings.templates?.[p.workTypeId]?.fileId;
+  const photos = p.close?.photoIds || []; const tplOk = !!S.settings.templates?.[p.workTypeId]?.fileId; const tplPdf = !!S.settings.templates?.[p.workTypeId]?.pdfFileId;
 
   const sg = (title, by, at) => html`<div><span class="sl">ลงชื่อ ${by ? html`<b>(ลงนามในระบบแล้ว)</b>` : '..........................................'}</span><br>${title}<br>(${by || '..........................................'})<br>วันที่ ${at ? fmtDateTime(at) : '......../......../........'}</div>`;
   const page = html`
@@ -103,7 +103,7 @@ export function permitDetail({ user, params }) {
     ${A('submit') ? (() => { const R = readiness(p, { ...ctxx, induction: S.settings.induction }); const left = R.filter((r) => !r.done).length; return html`<div class="card ready no-print"><div class="row-flex" style="justify-content:space-between"><b>พร้อมยื่นหรือยัง</b><span class="badge ${left ? 'st-wait' : 'st-ok'}">${ic(left ? 'clock' : 'check')}<span>${left ? 'ขาดอีก ' + left + ' หัวข้อ' : 'ครบ พร้อมยื่น'}</span></span></div><ul class="ready-l">${R.map((r) => html`<li><a href="#/permit/edit/${p.id}?step=${r.step}" class="${r.done ? 'done' : 'todo'}">${ic(r.done ? 'check' : 'clock')}<span>${r.label}${r.detail ? ` · ${r.detail}` : ''}</span><small>${r.done ? 'ครบ' : 'ไปกรอก'}</small></a></li>`)}</ul></div>`; })() : ''}
     ${act.length ? html`<div class="stack no-print">${act}</div>` : (user.role === 'executive' ? html`<div class="notice info">${ic('lock')}<span>บทบาทผู้บริหาร: ดูอย่างเดียว</span></div>` : '')}
     <button class="btn no-print" data-act="print">${ic('print')}<span>พิมพ์ / บันทึกเป็น PDF</span></button>
-    <div class="btn-row no-print">${tplOk ? html`<button class="btn blue" data-act="tpl">${ic('file')}<span>ดาวน์โหลดฟอร์มบริษัท (Excel)</span></button>` : ''}<button class="btn" data-act="xlsx">${ic('file')}<span>ดาวน์โหลด Excel (ข้อมูลทั้งหมด)</span></button><button class="btn" data-act="docx">${ic('file')}<span>ดาวน์โหลด Word</span></button></div>
+    <div class="btn-row no-print">${tplPdf ? html`<button class="btn blue" data-act="tplpdf">${ic('file')}<span>ดาวน์โหลดฟอร์มบริษัท (PDF)</span></button>` : ''}${tplOk ? html`<button class="btn blue" data-act="tpl">${ic('file')}<span>ดาวน์โหลดฟอร์มบริษัท (Excel)</span></button>` : ''}<button class="btn" data-act="xlsx">${ic('file')}<span>ดาวน์โหลด Excel (ข้อมูลทั้งหมด)</span></button><button class="btn" data-act="docx">${ic('file')}<span>ดาวน์โหลด Word</span></button></div>
 
     <details class="acc" open><summary>ผู้รับเหมาและคนงาน</summary><div>
       <dl class="kv"><dt>บริษัท</dt><dd>${p.company?.name}</dd><dt>ผู้ประสานงาน</dt><dd>${p.company?.contact} · ${p.company?.phone}</dd><dt>งาน</dt><dd>${p.description || '-'}</dd></dl>
@@ -190,6 +190,7 @@ export function permitDetail({ user, params }) {
       const b = e.target.closest('[data-act]'); if (!b) return;
       const a = b.dataset.act;
       if (a === 'print') { window.print(); return; }
+      if (a === 'tplpdf') { try { const X = await import('./exports.js'); const cur = store.state.permits.find((x) => x.id === p.id) || p; await X.downloadFilledPdf(cur); store.audit(user, 'export', p.no, 'ฟอร์มบริษัท (PDF)'); app.toast('ดาวน์โหลด PDF ฟอร์มบริษัทแล้ว'); } catch (x) { app.toast(x.message, 'err'); } return; }
       if (a === 'tpl') { try { const X = await import('./exports.js'); const cur = store.state.permits.find((x) => x.id === p.id) || p; const r = await X.downloadFilledTemplate(cur); store.audit(user, 'export', p.no, 'ฟอร์มบริษัท (Excel)'); app.toast(r.missing.length ? `ดาวน์โหลดแล้ว (ไม่พบช่อง ${r.missing.join(', ')} ในไฟล์ต้นฉบับ)` : 'ดาวน์โหลดฟอร์มบริษัทแล้ว'); } catch (x) { app.toast(x.message, 'err'); } return; }
       if (a === 'xlsx' || a === 'docx') { try { const X = await import('./exports.js'); const cur = store.state.permits.find((x) => x.id === p.id) || p; if (a === 'xlsx') await X.downloadPermitXlsx(cur); else X.downloadPermitDocx(cur); store.audit(user, 'export', p.no, a === 'xlsx' ? 'ดาวน์โหลด Excel' : 'ดาวน์โหลด Word'); } catch (x) { app.toast(x.message || 'ดาวน์โหลดไม่สำเร็จ', 'err'); } return; }
       const commit = (action, payload = {}) => {

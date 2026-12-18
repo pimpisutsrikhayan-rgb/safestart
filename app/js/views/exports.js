@@ -48,6 +48,19 @@ export function templateData(p) {
     closeBy: p.close?.by, closedBy: p.closedBy, closedAt: p.closedAt,
   };
 }
+/** มีไฟล์ PDF ต้นฉบับ + แผนที่พิกัดของประเภทงานนี้ไหม */
+export const hasPdfTemplate = (p) => { const t = store.state.settings.templates?.[p.workTypeId]; return !!(t?.pdfFileId && t.pdfMap); };
+/** ประทับข้อมูลลงไฟล์ PDF ต้นฉบับของบริษัท (โหลดไลบรารี PDF เฉพาะตอนกดปุ่ม) */
+export async function downloadFilledPdf(p) {
+  const meta = store.state.settings.templates?.[p.workTypeId]; if (!meta?.pdfFileId) throw new Error('ยังไม่ได้นำเข้าไฟล์ PDF ต้นฉบับของประเภทงานนี้');
+  const rec = await getFile(meta.pdfFileId); if (!rec) throw new Error('ไม่พบไฟล์ PDF ต้นฉบับในเครื่องนี้ — นำเข้าไฟล์ตั้งค่าอีกครั้ง');
+  const [P, FK, { buildPdfOps, fillPdf }] = await Promise.all([import('../../vendor/pdf-lib.esm.min.mjs'), import('../../vendor/fontkit.bundle.mjs'), import('../logic/pdfFill.js')]);
+  const buf = async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer());
+  const fonts = { thai: await buf(new URL('../../fonts/pdf-ibm-plex-sans-thai-thai-400.ttf', import.meta.url)), latin: await buf(new URL('../../fonts/pdf-ibm-plex-sans-thai-latin-400.ttf', import.meta.url)) };
+  const lib = { PDFDocument: P.PDFDocument, rgb: P.rgb, PDFHexString: P.PDFHexString, fontkit: FK.default, ops: { beginText: P.beginText, endText: P.endText, setFontAndSize: P.setFontAndSize, setTextMatrix: P.setTextMatrix, showText: P.showText, setFillingColor: P.setFillingColor } };
+  const { bytes } = await fillPdf(new Uint8Array(await rec.blob.arrayBuffer()), buildPdfOps(meta.pdfMap, templateData(p)), lib, fonts);
+  app.download(`${safeName(p.no)}-ฟอร์ม.pdf`, new Blob([bytes], { type: 'application/pdf' }));
+}
 /** เติมข้อมูลลงไฟล์ Excel ต้นฉบับของบริษัท แล้วดาวน์โหลด — คืน { missing } ช่องที่ไม่พบในไฟล์ */
 export async function downloadFilledTemplate(p) {
   const meta = store.state.settings.templates?.[p.workTypeId]; if (!meta) throw new Error('ยังไม่ได้นำเข้าไฟล์ฟอร์มต้นฉบับของประเภทงานนี้');

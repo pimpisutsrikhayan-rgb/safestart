@@ -668,3 +668,29 @@ test('ไฟล์ตั้งค่า: templates ต้องเป็น base
   assert.ok(validateConfig({ ...ok, templates: { general: { xlsx: b64, map: { company: 'zz' } } } }, WT).length > 0);
   const r = applyConfig({}, ok, WT); assert.equal(r.settings.templates.general.fileId, 'tpl-general'); assert.equal(r.files.length, 1); assert.equal(r.summary.templates, 1);
 });
+
+test('PDF ประทับ: validatePdfMap + buildPdfOps (ข้อความ/ช่องติ๊ก/วันที่ 3 ช่อง/ค่าว่างไม่วาง)', async () => {
+  const { validatePdfMap, buildPdfOps, splitRuns } = await import('../app/js/logic/pdfFill.js');
+  const m = { size: 10, company: { x: 50, y: 100, w: 200 }, workers: [{ x: 1, y: 2 }, { x: 1, y: 3 }], inspect: [{ x: 5, y: 6 }, { x: 5, y: 7 }], ppe: { 'หมวก นิรภัย': { x: 9, y: 9 } },
+    sign: { requesterName: { x: 1, y: 1 }, requesterDate: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }], closeCheck: [{ x: 1, y: 1 }, { x: 2, y: 1 }] } };
+  assert.deepEqual(validatePdfMap(m), []);
+  assert.ok(validatePdfMap({ company: { x: 'a', y: 1 } }).length > 0);
+  assert.ok(validatePdfMap({ sign: { requesterDate: [{ x: 1, y: 1 }] } }).length > 0);
+  const ops = buildPdfOps(m, { company: 'ก', workers: ['ข'], inspectYes: [true, false], ppeTexts: ['หมวกนิรภัย'], requester: 'ค', requesterAt: '2026-12-18T09:00', closedAt: '2026-12-19T16:45' });
+  assert.equal(ops.filter((o) => o.kind === 'tick').length, 2); // inspect[0] + PPE
+  assert.deepEqual(ops.filter((o) => o.kind === 'text' && o.y === 1).map((o) => o.text), ['ค', '18', '12', '2569', '19/12/2569', '16:45']);
+  assert.equal(ops.find((o) => o.text === 'ก').size, 10);
+  assert.deepEqual(splitRuns('ก12/ข').map((r) => r.thai), [true, false, true]);
+});
+
+test('ไฟล์ตั้งค่า: templates.pdf ต้องมี pdfMap ที่ถูกต้อง · นำเข้าแล้วได้ไฟล์ PDF แยก', async () => {
+  const { validateConfig, applyConfig } = await import('../app/js/logic/config.js'); const WT = [{ id: 'general' }];
+  const b64 = Buffer.from('x'.repeat(200)).toString('base64');
+  const base = { app: 'safestart-config', version: 1 };
+  const t = (extra) => ({ ...base, templates: { general: { xlsx: b64, map: { company: 'B7' }, ...extra } } });
+  assert.deepEqual(validateConfig(t({ pdf: b64, pdfMap: { company: { x: 1, y: 2 } } }), WT), []);
+  assert.ok(validateConfig(t({ pdf: b64 }), WT).length > 0); // ไม่มี pdfMap
+  assert.ok(validateConfig(t({ pdf: 'x', pdfMap: {} }), WT).length > 0);
+  const r = applyConfig({}, t({ pdf: b64, pdfMap: { company: { x: 1, y: 2 } } }), WT);
+  assert.equal(r.settings.templates.general.pdfFileId, 'tplpdf-general'); assert.deepEqual(r.files.map((f) => f.kind), ['xlsx', 'pdf']);
+});

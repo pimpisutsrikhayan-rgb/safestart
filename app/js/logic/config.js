@@ -1,6 +1,7 @@
 // ไฟล์ตั้งค่าที่แอดมินนำเข้า (JSON) — ข้อความจริงของบริษัท (รายการตรวจตามประเภทงาน, PPE, ค่ามาตรฐาน) อยู่ในไฟล์นี้
 // ไม่ได้ฝังในโค้ด จึงไม่ขึ้น repo สาธารณะ  ฟังก์ชันทั้งหมดเป็นฟังก์ชันล้วน ทดสอบด้วย Node ได้
 import { validateMap } from './templateFill.js';
+import { validatePdfMap } from './pdfFill.js';
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 const lines = (v) => (Array.isArray(v) ? v : []).map(text).filter(Boolean);
 
@@ -65,6 +66,10 @@ export function validateConfig(cfg, workTypes) {
       if (ids.size && !ids.has(k)) { e.push(`templates: ไม่รู้จักประเภทงาน "${k}"`); continue; }
       if (!v || typeof v.xlsx !== 'string' || !/^[A-Za-z0-9+/=\s]+$/.test(v.xlsx) || v.xlsx.length < 100) { e.push(`templates.${k}.xlsx ต้องเป็นไฟล์ .xlsx แบบ base64`); continue; }
       for (const m of validateMap(v.map)) e.push(`templates.${k}.${m}`);
+      if (v.pdf !== undefined) {
+        if (typeof v.pdf !== 'string' || !/^[A-Za-z0-9+/=\s]+$/.test(v.pdf) || v.pdf.length < 100) e.push(`templates.${k}.pdf ต้องเป็นไฟล์ .pdf แบบ base64`);
+        for (const m of validatePdfMap(v.pdfMap)) e.push(`templates.${k}.${m}`);
+      }
     }
   }
   if (cfg.confined !== undefined) {
@@ -113,7 +118,7 @@ export function applyConfig(settings, cfg, workTypes, idFn) {
   }
   if (cfg.templates !== undefined) {
     next.templates = { ...(settings.templates || {}) };
-    for (const [k, v] of Object.entries(cfg.templates)) { next.templates[k] = { map: v.map, fileId: `tpl-${k}` }; files.push({ id: `tpl-${k}`, b64: v.xlsx.replace(/\s+/g, '') }); sum.templates += 1; }
+    for (const [k, v] of Object.entries(cfg.templates)) { next.templates[k] = { map: v.map, fileId: `tpl-${k}` }; files.push({ id: `tpl-${k}`, b64: v.xlsx.replace(/\s+/g, ''), kind: 'xlsx' }); sum.templates += 1; if (v.pdf) { next.templates[k].pdfFileId = `tplpdf-${k}`; next.templates[k].pdfMap = v.pdfMap; files.push({ id: `tplpdf-${k}`, b64: v.pdf.replace(/\s+/g, ''), kind: 'pdf' }); } }
   }
   if (cfg.confined !== undefined) {
     const c = cfg.confined; const prev = confinedOf(settings);

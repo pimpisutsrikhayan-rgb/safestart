@@ -156,7 +156,7 @@ export function admin({ user }) {
       // แบบฟอร์มตามประเภทงาน + ไฟล์ตั้งค่า
       const commitCfg = async (cfg, note) => {
         const { settings, summary, files } = applyConfig(store.state.settings, cfg, store.state.workTypes, newId);
-        for (const f of files) { const bin = atob(f.b64); const u8 = Uint8Array.from(bin, (c) => c.charCodeAt(0)); await putFile(f.id, new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${f.id}.xlsx`); }
+        for (const f of files) { const bin = atob(f.b64); const u8 = Uint8Array.from(bin, (c) => c.charCodeAt(0)); await putFile(f.id, new Blob([u8], { type: f.kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${f.id}.${f.kind === 'pdf' ? 'pdf' : 'xlsx'}`); }
         store.commit({ settings }, [{ actor: user.name, role: user.role, action: 'settingsConfig', target: 'ไฟล์ตั้งค่า', note: `${note}: PPE ${summary.ppe}, ประเภทงาน ${summary.types}, ข้อตรวจ ${summary.inspect}${summary.confined ? ', ค่าอับอากาศ' : ''}${summary.templates ? `, ไฟล์ต้นฉบับ ${summary.templates}` : ''}` }]);
         toast('บันทึกแล้ว (มีผลกับใบที่ยื่นใหม่/ตรวจใหม่)'); app.refresh();
       };
