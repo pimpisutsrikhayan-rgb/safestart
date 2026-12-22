@@ -719,3 +719,30 @@ test('ตำแหน่งแบบแยกบรรทัด (requesterPos/ow
   assert.deepEqual(validatePdfMap(pm), []);
   assert.deepEqual(buildPdfOps(pm, d).map((o) => o.text), ['ผู้รับเหมา', 'Safety']);
 });
+
+test('งานอับอากาศ: เติมคน/ใบรับรอง/ตารางใช่-ไม่ใช่/ลงนาม ทั้ง Excel และ PDF', async () => {
+  const { buildOps, validateMap } = await import('../app/js/logic/templateFill.js');
+  const { buildPdfOps, validatePdfMap } = await import('../app/js/logic/pdfFill.js');
+  const cell = (a, b) => ({ yes: a, no: b });
+  const map = { confined: { grantor: 'I12', supervisor: 'I13', assistants: ['I15'], certPass: ['G21', 'M21'], certFail: ['H21', 'N21'],
+    checks: { ppe: [cell('C29', 'D29'), cell('C30', 'D30')], rescue: [], safety: [] }, sign: { owner: 'K58', supervisor: 'K60', safety: 'K62' } } };
+  assert.deepEqual(validateMap(map), []);
+  assert.ok(validateMap({ confined: { grantor: 'ไม่ใช่เซลล์' } }).length);
+  const c = { grantor: 'ก', supervisor: 'ข', assistants: ['ค'], certs: [true, false], decided: true, checks: { ppe: [true, false] }, signOwner: 'ฝ่ายช่าง', signSafety: 'จป' };
+  const ops = buildOps(map, { confined: c });
+  const get = (ref) => ops.find((o) => o.ref === ref);
+  assert.equal(get('I12').value, 'ก'); assert.equal(get('G21').value, '✓'); assert.equal(get('N21').value, '✓'); assert.equal(get('H21'), undefined);
+  assert.equal(get('C29').value, '✓'); assert.equal(get('D30').value, '✓'); assert.equal(get('D29'), undefined);
+  assert.match(get('K58').value, /ฝ่ายช่าง/); assert.match(get('K60').value, /ข/);
+  // ยังไม่พิจารณา: ไม่ติ๊กช่อง "ไม่"
+  assert.equal(buildOps(map, { confined: { ...c, decided: false } }).find((o) => o.ref === 'D30'), undefined);
+  // PDF: ก๊าซ ครั้งแรก = คอลัมน์ก่อนทำงาน
+  const pt = (x, y) => ({ x, y });
+  const pm = { confined: { grantor: pt(1, 2), checks: { ppe: [{ yes: pt(3, 4), no: pt(5, 4) }] }, gas: { cols: [10, 40], rows: { o2: 100, co: 110 }, timeY: 90 } } };
+  assert.deepEqual(validatePdfMap(pm), []);
+  assert.ok(validatePdfMap({ confined: { gas: { cols: 'x' } } }).length);
+  const pops = buildPdfOps(pm, { confined: { grantor: 'ก', checks: { ppe: [false] }, decided: true, readings: [{ time: '2026-12-18T09:00', o2: '20.9' }, { time: '2026-12-18T09:30', o2: '20.8', co: '1' }] } });
+  assert.ok(pops.some((o) => o.kind === 'tick' && o.x === 5));
+  assert.deepEqual(pops.filter((o) => o.kind === 'text' && o.y === 100).map((o) => o.text), ['20.9', '20.8']);
+  assert.ok(pops.some((o) => o.text === '9:30' && o.y === 90));
+});

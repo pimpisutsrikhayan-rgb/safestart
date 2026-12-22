@@ -8,6 +8,8 @@ const p2 = (n) => String(n).padStart(2, '0');
 const norm = (s) => String(s || '').replace(/\s+/g, '');
 const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 3000;
 const isPt = (v) => !!v && typeof v === 'object' && num(v.x) && num(v.y) && (v.w === undefined || num(v.w)) && (v.size === undefined || num(v.size));
+/** ไล่เก็บพิกัด {x,y} ในโครงที่ซ้อนกัน */
+const ptLeaves = (o) => (o && typeof o === 'object' && !('x' in o && 'y' in o) ? Object.values(o).flatMap(ptLeaves) : [o]);
 const isPts = (v, n) => Array.isArray(v) && v.length === n && v.every(isPt);
 
 /** ตรวจ pdfMap → รายการข้อผิดพลาด (ว่าง = ใช้ได้) */
@@ -21,6 +23,13 @@ export function validatePdfMap(m) {
   if (m.sign !== undefined) {
     if (!m.sign || typeof m.sign !== 'object') e.push('pdfMap.sign ต้องเป็นอ็อบเจ็กต์');
     else for (const [k, v] of Object.entries(m.sign)) { if (/Date$/.test(k) ? !(isPts(v, 3) || isPts(v, 4)) : k === 'closeCheck' ? !isPts(v, 2) : !isPt(v)) e.push(`pdfMap.sign.${k} รูปแบบไม่ถูกต้อง`); }
+  }
+  if (m.confined !== undefined) {
+    const c = m.confined; if (!c || typeof c !== 'object') e.push('pdfMap.confined ต้องเป็นอ็อบเจ็กต์');
+    else {
+      const { gas, ...rest } = c; if (!ptLeaves(rest).every(isPt)) e.push('pdfMap.confined ต้องมีแต่พิกัด {x,y}');
+      if (gas !== undefined && !(gas && Array.isArray(gas.cols) && gas.cols.every(num) && gas.rows && typeof gas.rows === 'object' && Object.values(gas.rows).every(num) && (gas.timeY === undefined || num(gas.timeY)))) e.push('pdfMap.confined.gas ต้องเป็น {cols:[x…], rows:{o2:y…}, timeY}');
+    }
   }
   return e;
 }
@@ -44,6 +53,26 @@ export function buildPdfOps(m, d) {
   text(s.safetyName, d.safety); dated(s.safetyDate, d.safetyAt, d.safetyPos);
   text(s.closeRequester, d.closeBy); text(s.closeSafety, d.closedBy);
   if (s.closeCheck && d.closedAt) { text(s.closeCheck[0], shortDate(d.closedAt)); text(s.closeCheck[1], shortTime(d.closedAt)); }
+  if (m.confined && d.confined) ops.push(...confinedPdfOps(m.confined, d.confined, size0));
+  return ops;
+}
+
+const GAS_KEYS = ['o2', 'co', 'h2s', 'lel', 'other1', 'other2', 'other3'];
+/** งานอับอากาศ → คำสั่งประทับ (ค่าก๊าซ: ครั้งที่ 1 = คอลัมน์ "ก่อนทำงาน", ครั้งต่อไปเรียงไปทางขวา) */
+export function confinedPdfOps(m, c, size0 = 11) {
+  const ops = []; const text = (pt, v, size) => { const t = String(v ?? '').trim(); if (pt && t) ops.push({ kind: 'text', x: pt.x, y: pt.y, w: pt.w, size: pt.size || size || size0, text: t }); };
+  const tick = (pt) => { if (pt) ops.push({ kind: 'tick', x: pt.x, y: pt.y }); };
+  text(m.grantor, c.grantor); text(m.supervisor, c.supervisor);
+  (m.assistants || []).forEach((pt, i) => text(pt, (c.assistants || [])[i]));
+  (c.certs || []).forEach((ok, i) => { if (ok) tick((m.certPass || [])[i]); else if (c.decided) tick((m.certFail || [])[i]); });
+  for (const g of ['ppe', 'rescue', 'safety']) (m.checks?.[g] || []).forEach((cell, i) => { const ok = (c.checks?.[g] || [])[i]; if (ok) tick(cell.yes); else if (c.decided) tick(cell.no); });
+  text(m.sign?.owner, c.signOwner); text(m.sign?.supervisor, c.supervisor); text(m.sign?.safety, c.signSafety);
+  const gas = m.gas;
+  if (gas) (c.readings || []).slice(0, gas.cols.length).forEach((r, i) => {
+    const x = gas.cols[i]; const w = gas.colW || 22;
+    if (i > 0 && gas.timeY) text({ x: x + 0.5, y: gas.timeY, w: 12, size: 5.5 }, shortTime(r.time).replace(/^0/, ''));
+    GAS_KEYS.forEach((k) => { const v = String(r[k] ?? '').trim(); if (v && gas.rows[k] !== undefined) text({ x: x - Math.min(w, 4 + v.length * 2) / 2, y: gas.rows[k], w, size: 7 }, v); });
+  });
   return ops;
 }
 

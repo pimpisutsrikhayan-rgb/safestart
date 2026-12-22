@@ -7,7 +7,8 @@ import { permitDoc, docToSheets, PERMIT_LIST_HEAD, permitListRows } from '../log
 import { buildDocx, DOCX_MIME } from '../logic/docx.js';
 import { maps } from './common.js';
 import { getFile } from '../data/files.js';
-import { typeFormOf, ppeListOf } from '../logic/config.js';
+import { typeFormOf, ppeListOf, confinedOf } from '../logic/config.js';
+import { isConfined } from '../logic/confined.js';
 import { buildOps } from '../logic/templateFill.js';
 import { fillXlsx } from '../logic/xlsxFill.js';
 
@@ -36,6 +37,16 @@ export async function downloadListXlsx(permits, name = 'safestart-permits') {
 /** มีไฟล์ฟอร์มต้นฉบับของประเภทงานนี้ไหม (แอดมินนำเข้าผ่านไฟล์ตั้งค่า) */
 export const hasTemplate = (p) => !!store.state.settings.templates?.[p.workTypeId]?.fileId;
 /** ข้อมูลใบอนุญาตในรูปที่ buildOps ใช้ */
+/** ข้อมูลเฉพาะงานอับอากาศ สำหรับเติมลงฟอร์ม (ช่อง "ไม่" ติ๊กเมื่อฝ่ายช่างพิจารณาแล้วแต่ไม่ได้ติ๊ก "ใช่") */
+function confinedData(p, settings) {
+  const c = p.confined || {}; const ov = p.ownerVerify || {}; const cks = confinedOf(settings).checks;
+  return {
+    supervisor: c.supervisor, grantor: c.grantor, assistants: c.assistants || [], readings: c.readings || [], decided: !!p.approvals?.owner,
+    certs: (p.workers || []).filter((w) => w.name).map((w) => !!ov[`cert:${w.id}`]),
+    checks: Object.fromEntries(['ppe', 'rescue', 'safety'].map((g) => [g, (cks[g] || []).map((i) => !!ov[i.id])])),
+    signOwner: p.approvals?.owner?.by, signSafety: p.approvals?.safety?.by,
+  };
+}
 export function templateData(p) {
   const S = store.state; const m = maps(); const tf = typeFormOf(S.settings, p.workTypeId); const area = m.area[p.areaId];
   const ppeAll = ppeListOf(S.settings);
@@ -46,6 +57,7 @@ export function templateData(p) {
     ppeTexts: ppeAll.filter((x) => (p.ppe || []).includes(x.id)).map((x) => x.text),
     requester: p.company?.contact, requesterPos: 'ผู้รับเหมา', ownerPos: 'ฝ่ายช่าง', safetyPos: 'Safety & Security', requesterAt: p.submittedAt, owner: p.approvals?.owner?.by, ownerAt: p.approvals?.owner?.at, safety: p.approvals?.safety?.by, safetyAt: p.approvals?.safety?.at,
     closeBy: p.close?.by, closedBy: p.closedBy, closedAt: p.closedAt,
+    confined: isConfined(p) ? confinedData(p, S.settings) : undefined,
   };
 }
 /** มีไฟล์ PDF ต้นฉบับ + แผนที่พิกัดของประเภทงานนี้ไหม */
