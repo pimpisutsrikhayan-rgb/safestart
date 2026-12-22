@@ -17,7 +17,7 @@ try { app.makeQr = await app.qr(); } catch { app.makeQr = () => { throw new Erro
 const TABS = {
   contractor: [['/', 'home', 'หน้าแรก'], ['/permits', 'clip', 'ใบอนุญาต'], ['/permit/new', 'plus', 'ขอใหม่', 'fab'], ['/menu', 'menu', 'เมนู']],
   worker: [['/', 'home', 'หน้าแรก'], ['/menu', 'menu', 'เมนู']],
-  default: [['/', 'home', 'หน้าแรก'], ['/permits', 'clip', 'ใบอนุญาต'], ['/jsa', 'shield', 'คลังความเสี่ยง'], ['/menu', 'menu', 'เมนู']],
+  default: [['/', 'home', 'หน้าแรก'], ['/permits', 'clip', 'ใบอนุญาต'], ['/jsa', 'shield', 'ใบประเมินความเสี่ยง'], ['/menu', 'menu', 'เมนู']],
 };
 
 function parse() {

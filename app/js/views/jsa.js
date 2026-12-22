@@ -23,7 +23,7 @@ export function jsaList({ user, query }) {
   if (q) list = list.filter((j) => [j.title, j.dept, m.wt[j.workTypeId]?.name].join(' ').toLowerCase().includes(q));
   list.sort((a, b) => a.title.localeCompare(b.title, 'th'));
   return {
-    html: html`<div class="page-h row-flex"><h1 class="grow">คลังประเมินความเสี่ยง</h1>${canManage(user) ? html`<a class="btn primary sm" href="#/jsa/import">${ic('upload')}<span>นำเข้า Excel</span></a>` : ''}</div>
+    html: html`<div class="page-h row-flex"><h1 class="grow">ใบประเมินความเสี่ยง</h1>${canManage(user) ? html`<a class="btn primary sm" href="#/jsa/import">${ic('upload')}<span>นำเข้า Excel</span></a>` : ''}</div>
       ${DRAFT_NOTE}
       <p class="small" style="margin:10px 0 6px">ประเภทแบบประเมิน: <b>JSA</b> (รอบแรก) · ความร้อน ไฟฟ้า ที่สูง แก๊ส สารเคมี การยศาสตร์ (REBA/RULA) อยู่ในเฟสถัดไป</p>
       <div class="chips" role="group" aria-label="กรอง">${FILT.map(([k, t]) => html`<button class="chip" data-f="${k}" aria-pressed="${k === f}">${t}</button>`)}</div>
@@ -39,13 +39,13 @@ export function jsaList({ user, query }) {
 
 export function jsaDetail({ user, params }) {
   const S = store.state; const j = S.jsas.find((x) => x.id === params.id); const m = maps(); const mx = S.settings.matrix;
-  if (!j) return { html: html`<div class="card empty stack"><h2>ไม่พบเอกสาร</h2><a class="btn blue" href="#/jsa">กลับคลัง</a></div>` };
+  if (!j) return { html: html`<div class="card empty stack"><h2>ไม่พบเอกสาร</h2><a class="btn blue" href="#/jsa">กลับรายการ</a></div>` };
   const versions = S.jsas.filter((x) => x.docKey === j.docKey).sort((a, b) => b.version - a.version);
   const isCurrent = currentVersions(S.jsas).some((x) => x.id === j.id);
   const rd = j.reviewDue ? daysUntil(j.reviewDue) : null;
   const stepRows = [...j.steps].sort((a, b) => a.no - b.no).map((s) => ({ s, i: levelOf(score(s.L, s.S), mx), r: levelOf(score(s.rL, s.rS), mx) }));
   return {
-    html: html`<a class="link" href="#/jsa">← คลังประเมินความเสี่ยง</a>
+    html: html`<a class="link" href="#/jsa">← ใบประเมินความเสี่ยง</a>
     <div class="stack" style="margin-top:10px">
       <div><p class="small">${m.wt[j.workTypeId]?.name} · ${j.dept}</p><h1>${j.title}</h1>
         <div class="row-flex" style="margin-top:8px">${j.status === 'approved' ? html`<span class="badge st-ok">${ic('check')}<span>อนุมัติแล้ว</span></span>` : html`<span class="badge st-draft">${ic('file')}<span>ฉบับร่าง</span></span>`}<span class="badge st-closed">${ic('file')}<span>เวอร์ชัน ${j.version}</span></span>${!isCurrent ? html`<span class="badge st-expired">${ic('clock')}<span>ไม่ใช่เวอร์ชันปัจจุบัน</span></span>` : ''}
@@ -76,7 +76,7 @@ export function jsaImport({ user }) {
   if (!canManage(user)) return noAccess('เฉพาะ จป. และแอดมินนำเข้า JSA ได้');
   let plan = null, fileName = '';
   return {
-    html: html`<a class="link" href="#/jsa">← คลังประเมินความเสี่ยง</a>
+    html: html`<a class="link" href="#/jsa">← ใบประเมินความเสี่ยง</a>
     <div class="stack narrow" style="margin-top:10px"><h1>นำเข้า JSA จาก Excel/CSV</h1>
       ${DRAFT_NOTE}
       <div class="card stack"><h2>1. ดาวน์โหลดแม่แบบ</h2><p>กรอก 1 แถว = 1 ขั้นตอนงาน ตามแม่แบบ (มีแผ่นคำอธิบายและตัวอย่าง)</p>
