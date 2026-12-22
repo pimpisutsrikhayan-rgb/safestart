@@ -110,10 +110,10 @@ await page.reload(); await page.waitForSelector('[data-nav=submit]'); await clic
 ok((await text()).includes('รอฝ่ายช่าง'), 'ยื่นใหม่หลังแก้ไข');
 await role('ฝ่ายช่าง โซนผลิต 1'); await go(permitHash);
 await click('[data-act=ownerApprove]'); await click('dialog button[type=submit]');
-ok(await page.locator('dialog .err-t').isVisible(), 'อนุมัติโดยไม่ตรวจหน้างานครบ → ไม่ผ่าน');
+ok(await page.locator('dialog .err-t').isVisible(), 'ฝ่ายช่างอนุมัติโดยไม่ตรวจเช็กลิสต์อาหารครบ → ไม่ผ่าน');
 for (const c of await page.locator('dialog input[name=v]').all()) await c.check(); await click('dialog button[type=submit]'); await page.waitForTimeout(300);
 ok((await text()).includes('รอ จป.'), 'ฝ่ายช่างอนุมัติ → รอ จป.');
-await role('จป.'); await go(permitHash); await click('[data-act=safetyApprove]'); await click('dialog button[type=submit]'); await page.waitForTimeout(300);
+await role('จป.'); await go(permitHash); await click('[data-act=safetyApprove]'); for (const c of await page.locator('dialog input[name=v]').all()) await c.check(); await click('dialog button[type=submit]'); await page.waitForTimeout(300);
 ok((await text()).includes('อนุญาตให้ทำงานได้'), 'จป. อนุมัติ → กำลังทำงาน'); await shot('05-pass-approved');
 
 console.log('4. สั่งหยุดงาน และปิดงานพร้อมรูป');
@@ -255,15 +255,15 @@ await page.reload(); await page.waitForSelector('#view'); await page.waitForTime
 await role('ผู้รับเหมา (หัวหน้า)'); await go('#/permit/edit/' + cpid + '?step=4'); await page.waitForTimeout(300);
 ok((await text()).includes('ข้อมูลครบ พร้อมยื่น'), 'ใบอับอากาศครบ → ยื่นได้'); await click('[data-nav=submit]'); await page.waitForTimeout(400);
 ok((await text()).includes('รอฝ่ายช่าง'), 'ยื่นใบอับอากาศแล้ว');
-await role('ฝ่ายช่าง โซนผลิต 1'); await go('#/permit/' + cpid); await click('[data-act=ownerApprove]'); await page.waitForTimeout(200);
+await role('ฝ่ายช่าง โซนผลิต 1'); await go('#/permit/' + cpid); await click('[data-act=ownerApprove]'); for (const c of await page.locator('dialog input[name=v]').all()) await c.check(); await click('dialog button[type=submit]'); await page.waitForTimeout(300);
+ok((await text()).includes('รอ จป.'), 'ฝ่ายช่างอนุมัติ (ส่วนเสริมอาหารเปิดอยู่ ติ๊กเช็กลิสต์อาหาร) → รอ จป.');
+await role('จป.'); await go('#/permit/' + cpid); await click('[data-act=safetyApprove]'); await page.waitForTimeout(200);
 const dlg = await page.locator('dialog').innerText();
 ok(dlg.includes('ตรวจใบรับรองแล้ว: ช่าง อับอากาศ 1') && dlg.includes('ตรวจใบรับรองแล้ว: ช่าง อับอากาศ 2') && dlg.includes('อุปกรณ์ช่วยเหลือ') && dlg.includes('มาตรการความปลอดภัย'), 'ฝ่ายช่างต้องตรวจใบรับรองรายคน + รายการความพร้อม 3 กลุ่ม');
 await click('dialog button[type=submit]'); await page.waitForTimeout(250);
-ok(!(await text()).includes('รอ จป.'), 'ไม่ติ๊กรายการ → อนุมัติไม่ได้');
+ok(await page.locator('dialog .err-t').isVisible(), 'จป. ไม่ติ๊กรายการ → อนุมัติไม่ได้');
 for (const c of await page.locator('dialog input[name=v]').all()) await c.check();
 await click('dialog button[type=submit]'); await page.waitForTimeout(300);
-ok((await text()).includes('รอ จป.'), 'ติ๊กครบ → ฝ่ายช่างอนุมัติ → รอ จป.');
-await role('จป.'); await go('#/permit/' + cpid); await click('[data-act=safetyApprove]'); await click('dialog button[type=submit]'); await page.waitForTimeout(300);
 ok((await text()).includes('อนุมัติ') && await page.locator('[data-act=recordGas]').count() === 1, 'จป. อนุมัติ → มีปุ่มบันทึกค่าก๊าซ');
 await role('ผู้รับเหมา (หัวหน้า)'); await go('#/permit/' + cpid); await click('[data-act=requestClose]'); await page.waitForTimeout(250);
 const cdlg = page.locator('dialog'); const toolsEl = cdlg.locator('input[type=number]').first(); if (await toolsEl.count()) await toolsEl.fill('3');
@@ -370,5 +370,10 @@ await go('#/permits'); await page.waitForTimeout(200); ok(!(await page.evaluate(
 for (const h of ['#/pdpa', '#/sources', '#/next', '#/menu', '#/permits', '#/jsa']) { await go(h); ok((await text()).length > 40, `เปิด ${h} ได้`); }
 await go('#/'); await shot('10-dashboard-final');
 ok(errs.length === 0, 'ไม่มี error ในคอนโซล' + (errs.length ? ': ' + errs.join(' | ') : ''));
+console.log('7i. แฟ้มเอกสารของ จป. (ใบที่ปิดงานแล้ว จัดตามเดือน)');
+await role('จป.'); await go('#/archive'); await page.waitForTimeout(300);
+ok((await text()).includes('แฟ้มเอกสาร') && (await page.locator('[data-zip]').count()) >= 1 && (await page.locator('[data-zipm]').count()) >= 1, 'จป. เห็นแฟ้มเอกสาร มีปุ่ม ZIP ต่อใบและต่อเดือน');
+await role('ผู้รับเหมา (หัวหน้า)'); await go('#/archive'); await page.waitForTimeout(200);
+ok(!(await text()).includes('ZIP ทั้งเดือน'), 'ผู้รับเหมาเข้าแฟ้มเอกสารไม่ได้');
 console.log(`\nผ่าน ${passed} · ไม่ผ่าน ${failed}`);
 await browser.close(); process.exit(failed ? 1 : 0);

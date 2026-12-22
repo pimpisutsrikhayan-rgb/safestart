@@ -4,7 +4,7 @@ import { store } from '../data/store.js';
 import { app } from '../app.js';
 import { STATUS, ACTION_LABEL, effectiveStatus, inductionOf } from '../logic/permit.js';
 import { permitDoc, docToSheets, PERMIT_LIST_HEAD, permitListRows } from '../logic/exportPermit.js';
-import { buildDocx, DOCX_MIME } from '../logic/docx.js';
+import { buildDocx, DOCX_MIME, zipStore } from '../logic/docx.js';
 import { maps } from './common.js';
 import { getFile } from '../data/files.js';
 import { typeFormOf, ppeListOf, confinedOf } from '../logic/config.js';
@@ -19,11 +19,23 @@ export function docFor(p) {
   const S = store.state; const m = maps();
   return permitDoc(p, { area: m.area[p.areaId], wt: m.wt[p.workTypeId], statusLabel: STATUS[effectiveStatus(p)].label, settings: S.settings, extras: S.settings.extras, preItems: S.settings.checklists.pre, actionLabel: (a) => ACTION_LABEL[a] });
 }
-export async function downloadPermitXlsx(p) {
+async function permitXlsxBytes(p) {
   const X = await app.xlsx(); const wb = X.utils.book_new();
   for (const sh of docToSheets(docFor(p))) { const ws = X.utils.aoa_to_sheet(sh.aoa); ws['!cols'] = sh.widths.map((wch) => ({ wch })); X.utils.book_append_sheet(wb, ws, sh.name); }
-  app.download(`${safeName(p.no)}.xlsx`, new Blob([X.write(wb, { type: 'array', bookType: 'xlsx' })], { type: XLSX_MIME }));
+  return X.write(wb, { type: 'array', bookType: 'xlsx' });
 }
+export async function downloadPermitXlsx(p) { app.download(`${safeName(p.no)}.xlsx`, new Blob([await permitXlsxBytes(p)], { type: XLSX_MIME })); }
+/** แฟ้มเอกสารของใบเดียว: ฟอร์มบริษัท (PDF/Excel) + ข้อมูลทั้งหมด + รูปหลังเสร็จงาน → รายการไฟล์สำหรับ zip */
+export async function permitPackageFiles(p, prefix = '') {
+  const files = []; const add = (name, data) => files.push({ name: `${prefix}${name}`, data });
+  if (hasPdfTemplate(p)) { try { add('ฟอร์มบริษัท.pdf', await buildFilledPdf(p)); } catch { /* ข้ามถ้าไฟล์ต้นฉบับหาย */ } }
+  if (hasTemplate(p)) { try { const meta = store.state.settings.templates[p.workTypeId]; const rec = await getFile(meta.fileId); if (rec) add('ฟอร์มบริษัท.xlsx', (await fillXlsx(new Uint8Array(await rec.blob.arrayBuffer()), buildOps(meta.map, templateData(p)))).bytes); } catch { /* ข้าม */ } }
+  add('ข้อมูลทั้งหมด.xlsx', new Uint8Array(await permitXlsxBytes(p)));
+  for (const [i, id] of (p.close?.photoIds || []).entries()) { const rec = await getFile(id); if (rec) add(`รูปหลังเสร็จงาน-${i + 1}${(rec.name || '').match(/\.[A-Za-z0-9]+$/)?.[0] || ''}`, new Uint8Array(await rec.blob.arrayBuffer())); }
+  return files;
+}
+export async function downloadPermitZip(p) { app.download(`${safeName(p.no)}.zip`, new Blob([zipStore(await permitPackageFiles(p, `${safeName(p.no)}/`))], { type: 'application/zip' })); }
+export async function downloadPermitsZip(list, name) { const files = []; for (const p of list) files.push(...await permitPackageFiles(p, `${safeName(p.no)}/`)); app.download(`${safeName(name)}.zip`, new Blob([zipStore(files)], { type: 'application/zip' })); }
 export function downloadPermitDocx(p) { app.download(`${safeName(p.no)}.docx`, new Blob([buildDocx(docFor(p))], { type: DOCX_MIME })); }
 /** ตารางรวมหลายใบ (1 แถวต่อ 1 ใบ) สำหรับเก็บข้อมูลก่อน–หลัง */
 export async function downloadListXlsx(permits, name = 'safestart-permits') {
@@ -41,7 +53,7 @@ export const hasTemplate = (p) => !!store.state.settings.templates?.[p.workTypeI
 function confinedData(p, settings) {
   const c = p.confined || {}; const ov = p.ownerVerify || {}; const cks = confinedOf(settings).checks;
   return {
-    supervisor: c.supervisor, grantor: c.grantor, assistants: c.assistants || [], readings: c.readings || [], decided: !!p.approvals?.owner,
+    supervisor: c.supervisor, grantor: c.grantor, assistants: c.assistants || [], readings: c.readings || [], decided: !!p.approvals?.safety,
     certs: (p.workers || []).filter((w) => w.name).map((w) => !!ov[`cert:${w.id}`]),
     checks: Object.fromEntries(['ppe', 'rescue', 'safety'].map((g) => [g, (cks[g] || []).map((i) => !!ov[i.id])])),
     signOwner: p.approvals?.owner?.by, signSafety: p.approvals?.safety?.by,
@@ -63,7 +75,7 @@ export function templateData(p) {
 /** มีไฟล์ PDF ต้นฉบับ + แผนที่พิกัดของประเภทงานนี้ไหม */
 export const hasPdfTemplate = (p) => { const t = store.state.settings.templates?.[p.workTypeId]; return !!(t?.pdfFileId && t.pdfMap); };
 /** ประทับข้อมูลลงไฟล์ PDF ต้นฉบับของบริษัท (โหลดไลบรารี PDF เฉพาะตอนกดปุ่ม) */
-export async function downloadFilledPdf(p) {
+export async function buildFilledPdf(p) {
   const meta = store.state.settings.templates?.[p.workTypeId]; if (!meta?.pdfFileId) throw new Error('ยังไม่ได้นำเข้าไฟล์ PDF ต้นฉบับของประเภทงานนี้');
   const rec = await getFile(meta.pdfFileId); if (!rec) throw new Error('ไม่พบไฟล์ PDF ต้นฉบับในเครื่องนี้ — นำเข้าไฟล์ตั้งค่าอีกครั้ง');
   const [P, FK, { buildPdfOps, fillPdf }] = await Promise.all([import('../../vendor/pdf-lib.esm.min.mjs'), import('../../vendor/fontkit.bundle.mjs'), import('../logic/pdfFill.js')]);
@@ -71,8 +83,11 @@ export async function downloadFilledPdf(p) {
   const fonts = { thai: await buf(new URL('../../fonts/pdf-ibm-plex-sans-thai-thai-400.ttf', import.meta.url)), latin: await buf(new URL('../../fonts/pdf-ibm-plex-sans-thai-latin-400.ttf', import.meta.url)) };
   const lib = { PDFDocument: P.PDFDocument, rgb: P.rgb, PDFHexString: P.PDFHexString, fontkit: FK.default, ops: { beginText: P.beginText, endText: P.endText, setFontAndSize: P.setFontAndSize, setTextMatrix: P.setTextMatrix, showText: P.showText, setFillingColor: P.setFillingColor } };
   const { bytes } = await fillPdf(new Uint8Array(await rec.blob.arrayBuffer()), buildPdfOps(meta.pdfMap, templateData(p)), lib, fonts);
-  app.download(`${safeName(p.no)}-ฟอร์ม.pdf`, new Blob([bytes], { type: 'application/pdf' }));
+  return bytes;
 }
+export async function downloadFilledPdf(p) { app.download(`${safeName(p.no)}-ฟอร์ม.pdf`, new Blob([await buildFilledPdf(p)], { type: 'application/pdf' })); }
+/** ลิงก์ชั่วคราวสำหรับดูตัวอย่าง PDF ก่อนดาวน์โหลด */
+export async function previewFilledPdfUrl(p) { return URL.createObjectURL(new Blob([await buildFilledPdf(p)], { type: 'application/pdf' })); }
 /** เติมข้อมูลลงไฟล์ Excel ต้นฉบับของบริษัท แล้วดาวน์โหลด — คืน { missing } ช่องที่ไม่พบในไฟล์ */
 export async function downloadFilledTemplate(p) {
   const meta = store.state.settings.templates?.[p.workTypeId]; if (!meta) throw new Error('ยังไม่ได้นำเข้าไฟล์ฟอร์มต้นฉบับของประเภทงานนี้');

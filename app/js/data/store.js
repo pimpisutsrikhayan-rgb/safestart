@@ -16,7 +16,7 @@ const ls = {
 let state = null; const subs = new Set();
 
 function load() {
-  try { const raw = ls.get(KEY); if (raw) { const s = JSON.parse(raw); if (s && s.schema === SCHEMA && Array.isArray(s.permits)) { if (s.settings && !s.settings.extras) s.settings = { ...s.settings, extras: { jsa: false, food: false }, induction: { ...(s.settings.induction || {}), exam: false } }; return s; } } } catch { /* เริ่มใหม่ */ }
+  try { const raw = ls.get(KEY); if (raw) { const s = JSON.parse(raw); if (s && s.schema === SCHEMA && Array.isArray(s.permits)) { if (s.settings && !s.settings.extras) s.settings = { ...s.settings, extras: { jsa: true, food: false }, induction: { ...(s.settings.induction || {}), exam: false } }; if (s.settings && s.settings.extrasV !== 2) s.settings = { ...s.settings, extrasV: 2, extras: { ...s.settings.extras, jsa: true } }; /* JSA ผู้รับเหมาต้องทำ: เปิดให้ครั้งเดียว (แอดมินปิดเองได้ภายหลัง) */ return s; } } } catch { /* เริ่มใหม่ */ }
   return { schema: SCHEMA, ...buildSeed(new Date()) };
 }
 function persist() { ls.set(KEY, JSON.stringify(state)); }

@@ -6,12 +6,14 @@ import { fmtDateTime, fmtDate } from '../logic/dates.js';
 import { toCsv } from '../logic/csv.js';
 import { newId, DEMO_USERS } from '../data/seed.js';
 import { persistence } from '../data/store.js';
+import { maps } from './common.js';
 
 export function menu({ user }) {
   const link = (href, icon, t, s) => html`<a class="item" href="${href}"><span class="ico">${ic(icon)}</span><span class="tx"><b>${t}</b><small>${s}</small></span><span class="go">${ic('chev')}</span></a>`;
   const items = [];
   if (['safety', 'admin'].includes(user.role)) items.push(link('#/jsa/import', 'upload', 'นำเข้า JSA จาก Excel', 'ดาวน์โหลดแม่แบบ ตรวจไฟล์ ก่อนบันทึก'));
   if (user.role === 'admin') items.push(link('#/admin', 'settings', 'ตั้งค่าระบบ', 'เกณฑ์คะแนน พื้นที่ เช็กลิสต์ สำรองข้อมูล'), link('#/admin/qr', 'qr', 'QR ประจำพื้นที่', 'พิมพ์ติดที่ทางเข้า'));
+  if (['admin', 'safety', 'executive'].includes(user.role)) items.push(link('#/archive', 'file', 'แฟ้มเอกสาร', 'ใบที่ปิดงานแล้ว จัดตามเดือน ดาวน์โหลด ZIP เก็บสำรอง'));
   if (['admin', 'safety', 'executive'].includes(user.role)) items.push(link('#/audit', 'clock', 'ประวัติการแก้ไข', 'ใครทำอะไร เมื่อไร'));
   items.push(link('#/sources', 'book', 'แหล่งอ้างอิง', 'กฎหมาย/มาตรฐานที่ จป. ตรวจสอบแล้ว'), link('#/pdpa', 'lock', 'ข้อมูลส่วนบุคคล (PDPA)', 'เก็บอะไร ใช้ทำอะไร สิทธิของเจ้าของข้อมูล'), link('#/next', 'plane', 'เฟสถัดไป', 'สิ่งที่ยังไม่อยู่ในรอบแรก'));
   return { html: html`<div class="page-h"><h1>เมนู</h1></div><div class="list menu">${items}</div>
@@ -59,6 +61,31 @@ export function audit({ user, query }) {
     <div class="list">${list.map((a) => html`<div class="item" style="box-shadow:none;align-items:flex-start;min-height:0"><span class="tx"><b>${a.action} · ${a.target}</b><small>${fmtDateTime(a.ts)} · ${a.actor}${a.note ? ' — ' + a.note : ''}</small></span></div>`)}</div>`,
     mount(el) { el.querySelector('#q').addEventListener('change', (e) => app.nav(`/audit?q=${encodeURIComponent(e.target.value)}`));
       el.querySelector('#ex')?.addEventListener('click', () => app.download('safestart-audit-log.csv', toCsv([['เวลา', 'ผู้ทำ', 'บทบาท', 'การกระทำ', 'เป้าหมาย', 'หมายเหตุ'], ...all.map((a) => [a.ts, a.actor, a.role, a.action, a.target, a.note])]), 'text/csv;charset=utf-8')); } };
+}
+
+/** แฟ้มเอกสาร: ใบที่ปิดงานแล้ว จัดตามเดือน → ค้นหา → ดาวน์โหลด ZIP ต่อใบ/ต่อเดือน (เก็บสำรองในเครื่องจริง) */
+export function archive({ user, query }) {
+  if (!['admin', 'safety', 'executive'].includes(user.role)) return noAccess('เฉพาะแอดมิน จป. และผู้บริหาร');
+  const q = (query.q || '').trim().toLowerCase(); const m = maps(); const THAI = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const when = (p) => (p.closedAt || p.end || p.submittedAt || '').slice(0, 7);
+  const label = (k) => (k ? `${THAI[Number(k.slice(5, 7)) - 1]} ${Number(k.slice(0, 4)) + 543}` : 'ไม่ระบุเดือน');
+  const hit = (p) => !q || [p.no, p.company?.name, m.area[p.areaId]?.name, m.wt[p.workTypeId]?.name].join(' ').toLowerCase().includes(q);
+  const closed = store.state.permits.filter((p) => p.status === 'closed' && hit(p)).sort((a, b) => when(b).localeCompare(when(a)) || b.no.localeCompare(a.no));
+  const groups = new Map(); for (const p of closed) { const k = when(p); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
+  const canZip = user.role !== 'executive';
+  return { html: html`<a class="link" href="#/menu">← เมนู</a><div class="page-h" style="margin-top:8px"><h1>แฟ้มเอกสาร</h1><p class="small">ใบที่ปิดงานแล้ว จัดตามเดือน — แต่ละใบมีฟอร์มบริษัท (PDF/Excel) ข้อมูลทั้งหมด และรูปหลังเสร็จงาน · ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้ กด ZIP เก็บสำรองเป็นประจำ</p></div>
+    <div class="field"><label class="sr" for="q">ค้นหา</label><input class="input" id="q" type="search" placeholder="ค้นหา เลขที่ใบ / บริษัท / พื้นที่ / ประเภทงาน" value="${esc(query.q || '')}"></div>
+    ${groups.size ? [...groups.entries()].map(([k, list]) => html`<div class="stack" style="margin-top:14px"><div class="row-flex"><h2 class="grow" style="margin:0">${label(k)} <small class="muted">· ${list.length} ใบ</small></h2>${canZip ? html`<button class="btn sm" data-zipm="${k}">${ic('file')}<span>ZIP ทั้งเดือน</span></button>` : ''}</div>
+      <div class="list">${list.map((p) => html`<div class="item" style="box-shadow:none"><a class="tx" href="#/permit/${p.id}" style="flex:1"><b>${p.no} · งาน${m.wt[p.workTypeId]?.name || ''}</b><small>${esc(p.company?.name || '')} · ${m.area[p.areaId]?.name || ''}</small></a>${canZip ? html`<button class="btn sm" data-zip="${p.id}" aria-label="ดาวน์โหลด ZIP ${p.no}">${ic('file')}<span>ZIP</span></button>` : ''}</div>`)}</div></div>`) : html`<div class="card soft empty">ยังไม่มีใบที่ปิดงานแล้ว${q ? ' ที่ตรงกับคำค้น' : ''}</div>`}`,
+    mount(el) {
+      el.querySelector('#q').addEventListener('change', (e) => app.nav(`/archive?q=${encodeURIComponent(e.target.value)}`));
+      el.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-zip],[data-zipm]'); if (!b) return;
+        try { const X = await import('./exports.js'); b.disabled = true;
+          if (b.dataset.zip) { const p = closed.find((x) => x.id === b.dataset.zip); await X.downloadPermitZip(p); store.audit(user, 'export', p.no, 'แฟ้มเอกสาร ZIP'); }
+          else { const list = groups.get(b.dataset.zipm); await X.downloadPermitsZip(list, `แฟ้มเอกสาร-${label(b.dataset.zipm)}`); store.audit(user, 'export', label(b.dataset.zipm), `แฟ้มเอกสาร ZIP ${list.length} ใบ`); }
+          app.toast('ดาวน์โหลดแล้ว'); } catch (x) { app.toast(x.message || 'ดาวน์โหลดไม่สำเร็จ', 'err'); } finally { b.disabled = false; }
+      }); } };
 }
 
 export function next() {

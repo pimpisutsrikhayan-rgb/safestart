@@ -460,13 +460,20 @@ test('ยื่นต้องเลือก PPE อย่างน้อย 1 
   assert.deepEqual(validateSubmit(draftPermit(), ctx()), []);
   const R = readiness(draftPermit(), ctx({ ppeList: list })); assert.equal(R.find((r) => r.key === 'checklist').done, false);
 });
-test('ฝ่ายช่างต้องตรวจข้อตรวจตามประเภทงานครบด้วย', () => {
+test('จป. ต้องติ๊กข้อตรวจส่วนที่ 2 ตามประเภทงานครบจึงอนุมัติได้ (ฝ่ายช่างไม่ต้องติ๊ก)', () => {
   const insp = inspectItemsFor(seed.settings, 'electrical');
-  const p = transition(draftPermit(), 'submit', U['u-con'], {}, ctx());
-  assert.throws(() => transition(p, 'ownerApprove', U['u-owner1'], { verify: verifyAll }, ctx({ inspectItems: insp })), /ตรวจหน้างานให้ครบ/);
-  const all = { ...verifyAll, ...Object.fromEntries(insp.map((i) => [i.id, true])) };
-  const q = transition(p, 'ownerApprove', U['u-owner1'], { verify: all }, ctx({ inspectItems: insp }));
-  assert.equal(q.status, 'pending_so'); assert.equal(q.ownerVerify[insp[0].id], true);
+  let p = transition(draftPermit(), 'submit', U['u-con'], {}, ctx());
+  p = transition(p, 'ownerApprove', U['u-owner1'], { verify: verifyAll }, ctx({ inspectItems: insp })); assert.equal(p.status, 'pending_so');
+  if (insp.length) assert.throws(() => transition(p, 'safetyApprove', U['u-so'], {}, ctx({ inspectItems: insp })), /ส่วนที่ 2/);
+  const q = transition(p, 'safetyApprove', U['u-so'], { verify: Object.fromEntries(insp.map((i) => [i.id, true])) }, ctx({ inspectItems: insp }));
+  assert.equal(q.status, 'approved'); if (insp.length) assert.equal(q.ownerVerify[insp[0].id], true);
+});
+test('จป. ต้องติ๊กรายการส่วนที่ 2 (ใช้ inspectItems ตัวอย่าง) ครบ', () => {
+  const insp = [{ id: 'x1', text: 'ข้อทดสอบ 1' }, { id: 'x2', text: 'ข้อทดสอบ 2' }];
+  let p = transition(draftPermit(), 'submit', U['u-con'], {}, ctx()); p = transition(p, 'ownerApprove', U['u-owner1'], { verify: verifyAll }, ctx({ inspectItems: insp }));
+  assert.throws(() => transition(p, 'safetyApprove', U['u-so'], { verify: { x1: true } }, ctx({ inspectItems: insp })), /ข้อทดสอบ 2/);
+  const q = transition(p, 'safetyApprove', U['u-so'], { verify: { x1: true, x2: true } }, ctx({ inspectItems: insp }));
+  assert.equal(q.ownerVerify.x2, true); assert.equal(q.ownerVerify['p-bar1'] ?? true, true);
 });
 test('คัดลอกใบเก่า: เก็บ PPE ไว้ให้ ส่วนผลลงชื่อ/อนุมัติยังล้าง', () => {
   const c = clonePermitDraft(draftPermit({ ppe: ['ppe-1', 'ppe-2'] }), U['u-con'], (x) => x + '-n', NOW);
@@ -519,22 +526,23 @@ test('อับอากาศ: ต้องมีผู้ควบคุมง
   assert.ok(f({ supervisor: 'ก', grantor: 'ก', assistants: ['ก'] }, { workers: seven }).includes('workers'));
   assert.deepEqual(validateConfinedForm(draftPermit()), [], 'ประเภทอื่นไม่ถูกตรวจ');
 });
-test('อับอากาศ: ฝ่ายช่างต้องติ๊กใบรับรองรายคน + รายการความพร้อมครบ จึงอนุมัติได้', () => {
+test('อับอากาศ: จป. ต้องติ๊กใบรับรองรายคน + รายการความพร้อมครบ จึงอนุมัติได้', () => {
   const items = confinedInspectItems(confP(), seed.settings);
   assert.equal(items.filter((i) => i.id.startsWith('cert:')).length, 2); assert.ok(items.length > 2);
   assert.deepEqual(confinedInspectItems(draftPermit(), seed.settings), []);
   const p = transition(confP(), 'submit', U['u-con'], {}, confCtx());
-  assert.throws(() => transition(p, 'ownerApprove', U['u-owner1'], { verify: verifyAll }, confCtx({ inspectItems: items })), /ตรวจหน้างานให้ครบ/);
-  const all = { ...verifyAll, ...Object.fromEntries(items.map((i) => [i.id, true])) };
-  assert.equal(transition(p, 'ownerApprove', U['u-owner1'], { verify: all }, confCtx({ inspectItems: items })).status, 'pending_so');
+  const po = transition(p, 'ownerApprove', U['u-owner1'], { verify: verifyAll }, confCtx({ inspectItems: items }));
+  assert.throws(() => transition(po, 'safetyApprove', U['u-so'], { verify: {} }, confCtx({ inspectItems: items })), /ส่วนที่ 2/);
+  const all = Object.fromEntries(items.map((i) => [i.id, true]));
+  assert.equal(transition(po, 'safetyApprove', U['u-so'], { verify: all }, confCtx({ inspectItems: items })).status, 'approved');
   assert.ok(groupItems(items).length >= 2);
 });
 test('อับอากาศ: บันทึกค่าก๊าซ — สิทธิ์ ตรวจตัวเลข จำกัดจำนวน และห้ามปิดงานถ้ายังไม่มีบันทึก', () => {
   let p = transition(confP(), 'submit', U['u-con'], {}, confCtx());
   assert.equal(can('recordGas', p, U['u-con'], NOW).ok, false, 'ใบยังไม่อนุมัติ');
   const items = confinedInspectItems(p, seed.settings); const all = { ...verifyAll, ...Object.fromEntries(items.map((i) => [i.id, true])) };
-  p = transition(p, 'ownerApprove', U['u-owner1'], { verify: all }, confCtx({ inspectItems: items }));
-  p = transition(p, 'safetyApprove', U['u-so'], {}, confCtx());
+  p = transition(p, 'ownerApprove', U['u-owner1'], { verify: verifyAll }, confCtx({ inspectItems: items }));
+  p = transition(p, 'safetyApprove', U['u-so'], { verify: all }, confCtx({ inspectItems: items }));
   p = { ...p, start: '2027-01-18T08:00', end: '2027-01-18T17:00' };
   const G = (u) => can('recordGas', p, U[u], NOW).ok;
   assert.equal(G('u-con'), true); assert.equal(G('u-owner1'), true); assert.equal(G('u-owner2'), false); assert.equal(G('u-so'), true); assert.equal(G('u-exec'), false); assert.equal(G('u-worker'), false);

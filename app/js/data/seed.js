@@ -63,7 +63,7 @@ export const DEFAULT_TYPE_FORMS = Object.fromEntries(DEFAULT_WORK_TYPES.map((w) 
 }]));
 export const DEFAULT_SETTINGS = {
   matrix: DEFAULT_MATRIX,
-  extras: { jsa: false, food: false }, // ส่วนเสริมที่ฟอร์มบริษัทไม่มี — ปิดไว้ให้เรียบง่ายตามกระดาษ (แอดมินเปิดได้)
+  extras: { jsa: true, food: false }, // JSA ผู้รับเหมาต้องทำทุกใบ; เช็กลิสต์อาหาร/สอบ/เครื่องมือเข้า-ออก ปิดไว้ให้เรียบง่าย (แอดมินเปิดได้)
   induction: { ...INDUCTION_DEFAULTS, exam: false }, // การอบรมก่อนเข้าพื้นที่: เกณฑ์ผ่าน ลิงก์วิดีโอ/แบบทดสอบ คู่มือ — แอดมินตั้งเอง
   reviewMonths: 12,        // ค่าตั้งต้นสำหรับสาธิต บริษัทกำหนดรอบทบทวนเอง
   reviewWarnDays: 30,      // เตือนล่วงหน้ากี่วันก่อนครบรอบ — ค่าตั้งต้น
@@ -105,7 +105,7 @@ export function buildSeed(now = new Date()) {
     workers: [{ id: newId('w'), name: 'ช่างตัวอย่าง 1', duty: 'ช่าง' },
       { id: newId('w'), name: 'ช่างตัวอย่าง 2', duty: 'ผู้ช่วยช่าง' }],
     jsaAck: true, toolsIn: 12, pre: Object.fromEntries(DEFAULT_CHECKLISTS.pre.map((i) => [i.id, true])),
-    ownerVerify: null, approvals: {}, timeline: [], close: null, ...over,
+    ppe: ['ppe-1', 'ppe-2', 'ppe-3'], ownerVerify: null, approvals: {}, timeline: [], close: null, ...over,
   });
   const snap = (j) => ({ title: j.title, version: j.version, status: j.status });
   const tl = (...e) => e.map(([ts, actor, role, action, note]) => ({ ts, actor, role, action, note: note || '' }));

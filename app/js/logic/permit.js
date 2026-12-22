@@ -220,15 +220,18 @@ export function transition(p, action, actor, payload = {}, ctx = {}) {
     }
     case 'ownerApprove': {
       const v = payload.verify || {};
-      for (const it of [...ctx.preItems, ...(ctx.inspectItems || [])]) need(v[it.id], `ต้องตรวจหน้างานให้ครบทุกข้อ (ขาด: ${it.text})`);
+      for (const it of ctx.preItems || []) need(v[it.id], `ต้องตรวจหน้างานให้ครบทุกข้อ (ขาด: ${it.text})`); // ส่วนที่ 2 ของฟอร์มให้ จป. ติ๊กตอนอนุมัติ
       return stamp(p, now, actor, 'ownerApprove', text(payload.note) || 'ฝ่ายช่างอนุมัติ', {
-        status: 'pending_so', ownerVerify: v, approvals: { ...(p.approvals || {}), owner: { by: actor.name, at: toLocalStr(now) } },
+        status: 'pending_so', ownerVerify: { ...v }, approvals: { ...(p.approvals || {}), owner: { by: actor.name, at: toLocalStr(now) } },
       });
     }
-    case 'safetyApprove':
+    case 'safetyApprove': {
+      const v = payload.verify || {};
+      for (const it of ctx.inspectItems || []) need(v[it.id], `จป. ต้องตรวจส่วนที่ 2 ให้ครบทุกข้อ (ขาด: ${it.text})`);
       return stamp(p, now, actor, 'safetyApprove', text(payload.note) || 'จป. อนุมัติ', {
-        status: 'approved', approvals: { ...(p.approvals || {}), safety: { by: actor.name, at: toLocalStr(now) } },
+        status: 'approved', ownerVerify: { ...(p.ownerVerify || {}), ...v }, ppe: Array.isArray(payload.ppe) ? payload.ppe : p.ppe, approvals: { ...(p.approvals || {}), safety: { by: actor.name, at: toLocalStr(now) } },
       });
+    }
     case 'ownerReturn': case 'safetyReturn': {
       const reason = text(payload.reason);
       need(reason.length >= 3, 'ต้องระบุเหตุผลที่ตีกลับ (อย่างน้อย 3 ตัวอักษร)');

@@ -8,7 +8,7 @@ import { permitList, permitDetail, verify } from './views/permits.js';
 import { permitForm } from './views/permitForm.js';
 import { jsaList, jsaDetail, jsaImport } from './views/jsa.js';
 import { admin, qrSheet } from './views/admin.js';
-import { menu, pdpa, sources, audit, next } from './views/misc.js';
+import { menu, pdpa, sources, audit, archive, next } from './views/misc.js';
 import { ackHome, ackPage } from './views/ack.js';
 
 store.init();
@@ -27,7 +27,7 @@ function parse() {
 const ROUTES = [
   ['', () => (c) => (c.user.role === 'worker' ? ackHome(c) : dashboard(c))], ['ack/:id', () => ackPage], ['permits', () => permitList], ['permit/new', () => (c) => permitForm({ ...c, mode: 'new' })], ['permit/edit/:id', () => (c) => permitForm({ ...c, mode: 'edit' })],
   ['permit/:id', () => permitDetail], ['verify/:id', () => verify], ['jsa', () => jsaList], ['jsa/import', () => jsaImport], ['jsa/:id', () => jsaDetail],
-  ['menu', () => menu], ['admin', () => admin], ['admin/qr', () => qrSheet], ['pdpa', () => pdpa], ['sources', () => sources], ['audit', () => audit], ['next', () => next],
+  ['menu', () => menu], ['admin', () => admin], ['admin/qr', () => qrSheet], ['pdpa', () => pdpa], ['sources', () => sources], ['audit', () => audit], ['archive', () => archive], ['next', () => next],
 ];
 function match(segs) {
   for (const [pat, get] of ROUTES) {
