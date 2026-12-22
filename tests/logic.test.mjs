@@ -708,3 +708,14 @@ test('ฟอร์มที่มี "ตำแหน่ง…วันที่
   assert.deepEqual(validatePdfMap(pm), []);
   assert.deepEqual(buildPdfOps(pm, d).map((o) => o.text), ['ผู้รับเหมา', '18', '12', '2569', '18', '12', '2569']);
 });
+
+test('ตำแหน่งแบบแยกบรรทัด (requesterPos/ownerPos/safetyPos): ทั้ง Excel และ PDF', async () => {
+  const { buildOps } = await import('../app/js/logic/templateFill.js');
+  const { buildPdfOps, validatePdfMap } = await import('../app/js/logic/pdfFill.js');
+  const d = { requesterPos: 'ผู้รับเหมา', safetyPos: 'Safety' };
+  const ops = buildOps({ sign: { requesterPos: 'B34', safetyPos: 'B39' } }, d);
+  assert.deepEqual(ops.map((o) => [o.ref, o.value]), [['B34', 'ผู้รับเหมา'], ['B39', 'Safety']]);
+  const pm = { sign: { requesterPos: { x: 1, y: 2 }, safetyPos: { x: 3, y: 4 } } };
+  assert.deepEqual(validatePdfMap(pm), []);
+  assert.deepEqual(buildPdfOps(pm, d).map((o) => o.text), ['ผู้รับเหมา', 'Safety']);
+});

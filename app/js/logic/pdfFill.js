@@ -38,6 +38,7 @@ export function buildPdfOps(m, d) {
   for (const [t, pt] of Object.entries(m.ppe || {})) if (want.has(norm(t))) tick(pt);
   const s = m.sign || {};
   const dated = (pts, at, pos) => { const dt = parseLocal(at); if (!pts || !dt) return; const vals = [p2(dt.getDate()), p2(dt.getMonth() + 1), String(dt.getFullYear() + 543)]; if (pts.length === 4) { text(pts[0], pos); pts = pts.slice(1); } vals.forEach((v, i) => text(pts[i], v)); }; // 4 พิกัด = [ตำแหน่ง, วว, ดด, ปปปป]
+  text(s.requesterPos, d.requesterPos); text(s.ownerPos, d.ownerPos); text(s.safetyPos, d.safetyPos); // ตำแหน่งแบบแยกบรรทัด
   text(s.requesterName, d.requester); dated(s.requesterDate, d.requesterAt, d.requesterPos);
   text(s.ownerName, d.owner); dated(s.ownerDate, d.ownerAt, d.ownerPos);
   text(s.safetyName, d.safety); dated(s.safetyDate, d.safetyAt, d.safetyPos);

@@ -37,6 +37,7 @@ export function buildOps(map, d) {
   const parts = (at) => { const d = parseLocal(at); return d ? [p2(d.getDate()), p2(d.getMonth() + 1), String(d.getFullYear() + 543)] : null; };
   const wp = map.withPos || {}; // ฟอร์มบางแบบมี "ตำแหน่ง……วันที่…/…/…" ในเซลล์เดียว → [ตำแหน่ง, วว, ดด, ปปปป]
   const dated = (ref, at, key, pos) => { const v = parts(at); if (ref && v) ops.push({ ref, mode: 'fill', value: wp[key] ? [pos || '', ...v] : v }); };
+  fill(s.requesterPos, d.requesterPos); fill(s.ownerPos, d.ownerPos); fill(s.safetyPos, d.safetyPos); // ตำแหน่งแบบแยกบรรทัด
   fill(s.requesterName, d.requester); dated(s.requesterDate, d.requesterAt, 'requesterDate', d.requesterPos);
   fill(s.ownerName, d.owner); dated(s.ownerDate, d.ownerAt, 'ownerDate', d.ownerPos);
   fill(s.safetyName, d.safety); dated(s.safetyDate, d.safetyAt, 'safetyDate', d.safetyPos);
