@@ -499,7 +499,7 @@ test('นำเข้าไฟล์ตั้งค่า: แทนที่เ
   assert.deepEqual(t.inspect.map((i) => i.text), ['ข้อ ก', 'ข้อ ข']); assert.equal(t.formNo, 'X-1'); assert.equal(t.rev, '2');
   assert.deepEqual(t.ppe, [ppeListOf(r1.settings)[1].id], 'PPE ที่ไม่อยู่ในรายการกลางถูกตัดทิ้ง');
   assert.equal(typeFormOf(r1.settings, 'general').inspect.length, typeFormOf(seed.settings, 'general').inspect.length, 'ประเภทที่ไม่อยู่ในไฟล์คงเดิม');
-  assert.deepEqual(r1.summary, { ppe: 2, types: 1, inspect: 2, confined: false, templates: 0 });
+  assert.deepEqual(r1.summary, { ppe: 2, types: 1, inspect: 2, confined: false, templates: 0, jsa: false });
   // นำเข้าซ้ำ: id เดิมต้องคงอยู่ (ผลตรวจในใบเก่ายังอ้างถึงได้)
   const r2 = applyConfig(r1.settings, { ...cfg, typeForms: { electrical: { inspect: ['ข้อ ข', 'ข้อ ค'] } } }, DEFAULT_WORK_TYPES, mkId());
   const t2 = typeFormOf(r2.settings, 'electrical');
@@ -753,4 +753,20 @@ test('งานอับอากาศ: เติมคน/ใบรับร�
   assert.ok(pops.some((o) => o.kind === 'tick' && o.x === 5));
   assert.deepEqual(pops.filter((o) => o.kind === 'text' && o.y === 100).map((o) => o.text), ['20.9', '20.8']);
   assert.ok(pops.some((o) => o.text === '9:30' && o.y === 90));
+});
+
+test('ฟอร์ม JSA ของบริษัท: ตรวจ map, เติมหัวฟอร์ม+แถว, ตัดที่จำนวนแถวของฟอร์ม, ตัดบรรทัด', async () => {
+  const { validateJsaMap, validateJsaPdfMap, buildJsaOps, buildJsaPdfOps } = await import('../app/js/logic/jsaFill.js');
+  const { wrapText } = await import('../app/js/logic/pdfFill.js');
+  const mk = (n, f) => Array.from({ length: n }, (_, i) => ({ step: f('B', i), hazard: f('E', i), cause: f('H', i), control: f('K', i) }));
+  const map = { desc: 'B5', analyst: 'B7', date: 'K7', rows: mk(2, (c, i) => `${c}${10 + i}`) };
+  assert.deepEqual(validateJsaMap(map), []); assert.ok(validateJsaMap({ rows: [] }).length); assert.ok(validateJsaMap({ desc: 'x', rows: map.rows }).length);
+  const d = { desc: 'งานทดสอบ', analyst: 'ก', date: '2026-12-18T09:00', rows: [{ step: 's1', hazard: 'h1', cause: '', control: 'c1' }, { step: 's2', hazard: 'h2', control: 'c2' }, { step: 's3', hazard: 'h3', control: 'c3' }] };
+  const r = buildJsaOps(map, d); assert.equal(r.extra, 1);
+  assert.equal(r.ops.find((o) => o.ref === 'B5').mode, 'fill'); assert.match(r.ops.find((o) => o.ref === 'K7').value, /2569/);
+  assert.equal(r.ops.find((o) => o.ref === 'B10').mode, 'set'); assert.equal(r.ops.find((o) => o.ref === 'H10'), undefined); assert.equal(r.ops.find((o) => o.ref === 'B12'), undefined);
+  const pm = { desc: { x: 1, y: 2 }, rows: mk(2, (c, i) => ({ x: 5, y: 10 + i, w: 40 })) }; assert.deepEqual(validateJsaPdfMap(pm), []); assert.ok(validateJsaPdfMap({ rows: [{ step: { x: 1 } }] }).length);
+  const p = buildJsaPdfOps(pm, d); assert.equal(p.extra, 1); assert.ok(p.ops.filter((o) => o.maxLines === 2).length >= 6);
+  const m = (s) => [...s].length * 3; const w = wrapText('abcdefghijklmnopqrstuvwxyz', m, 30, 2);
+  assert.equal(w.length, 2); assert.ok(w[1].endsWith('…')); assert.deepEqual(wrapText('abc', m, 30, 2), ['abc']);
 });

@@ -30,6 +30,10 @@ export async function permitPackageFiles(p, prefix = '') {
   const files = []; const add = (name, data) => files.push({ name: `${prefix}${name}`, data });
   if (hasPdfTemplate(p)) { try { add('ฟอร์มบริษัท.pdf', await buildFilledPdf(p)); } catch { /* ข้ามถ้าไฟล์ต้นฉบับหาย */ } }
   if (hasTemplate(p)) { try { const meta = store.state.settings.templates[p.workTypeId]; const rec = await getFile(meta.fileId); if (rec) add('ฟอร์มบริษัท.xlsx', (await fillXlsx(new Uint8Array(await rec.blob.arrayBuffer()), buildOps(meta.map, templateData(p)))).bytes); } catch { /* ข้าม */ } }
+  if (store.state.settings.jsaTemplate && (p.ownJsa?.rows || []).length) {
+    if (hasJsaPdf()) { try { add('JSA-ฟอร์มบริษัท.pdf', (await buildJsaPdf(p)).bytes); } catch { /* ข้ามถ้าไฟล์ต้นฉบับหาย */ } }
+    if (hasJsaXlsx()) { try { add('JSA-ฟอร์มบริษัท.xlsx', (await buildJsaXlsx(p)).bytes); } catch { /* ข้าม */ } }
+  }
   add('ข้อมูลทั้งหมด.xlsx', new Uint8Array(await permitXlsxBytes(p)));
   for (const [i, id] of (p.close?.photoIds || []).entries()) { const rec = await getFile(id); if (rec) add(`รูปหลังเสร็จงาน-${i + 1}${(rec.name || '').match(/\.[A-Za-z0-9]+$/)?.[0] || ''}`, new Uint8Array(await rec.blob.arrayBuffer())); }
   return files;
@@ -86,6 +90,30 @@ export async function buildFilledPdf(p) {
   return bytes;
 }
 export async function downloadFilledPdf(p) { app.download(`${safeName(p.no)}-ฟอร์ม.pdf`, new Blob([await buildFilledPdf(p)], { type: 'application/pdf' })); }
+/** ฟอร์ม JSA ของบริษัท (jsaTemplate) — ข้อมูลจาก JSA ที่ผู้รับเหมาทำในใบ */
+export const hasJsaPdf = () => { const t = store.state.settings.jsaTemplate; return !!(t?.pdfFileId && t.pdfMap); };
+export const hasJsaXlsx = () => !!store.state.settings.jsaTemplate?.fileId;
+export const jsaFormData = (p) => { const m = maps(); return { desc: p.description, activity: m.wt[p.workTypeId]?.name || '', analyst: p.ownJsa?.analyst || p.company?.contact, date: p.submittedAt || p.createdAt, rows: p.ownJsa?.rows || [] }; };
+export async function buildJsaPdf(p) {
+  const meta = store.state.settings.jsaTemplate; if (!meta?.pdfFileId) throw new Error('ยังไม่ได้นำเข้าไฟล์ PDF ของฟอร์ม JSA');
+  const rec = await getFile(meta.pdfFileId); if (!rec) throw new Error('ไม่พบไฟล์ PDF ของฟอร์ม JSA ในเครื่องนี้ — นำเข้าไฟล์ตั้งค่าอีกครั้ง');
+  const [P, FK, { fillPdf }, { buildJsaPdfOps }] = await Promise.all([import('../../vendor/pdf-lib.esm.min.mjs'), import('../../vendor/fontkit.bundle.mjs'), import('../logic/pdfFill.js'), import('../logic/jsaFill.js')]);
+  const buf = async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer());
+  const fonts = { thai: await buf(new URL('../../fonts/pdf-ibm-plex-sans-thai-thai-400.ttf', import.meta.url)), latin: await buf(new URL('../../fonts/pdf-ibm-plex-sans-thai-latin-400.ttf', import.meta.url)) };
+  const lib = { PDFDocument: P.PDFDocument, rgb: P.rgb, PDFHexString: P.PDFHexString, fontkit: FK.default, ops: { beginText: P.beginText, endText: P.endText, setFontAndSize: P.setFontAndSize, setTextMatrix: P.setTextMatrix, showText: P.showText, setFillingColor: P.setFillingColor } };
+  const { ops, extra } = buildJsaPdfOps(meta.pdfMap, jsaFormData(p));
+  const { bytes } = await fillPdf(new Uint8Array(await rec.blob.arrayBuffer()), ops, lib, fonts);
+  return { bytes, extra };
+}
+export async function buildJsaXlsx(p) {
+  const meta = store.state.settings.jsaTemplate; if (!meta?.fileId) throw new Error('ยังไม่ได้นำเข้าไฟล์ Excel ของฟอร์ม JSA');
+  const rec = await getFile(meta.fileId); if (!rec) throw new Error('ไม่พบไฟล์ Excel ของฟอร์ม JSA ในเครื่องนี้ — นำเข้าไฟล์ตั้งค่าอีกครั้ง');
+  const { buildJsaOps } = await import('../logic/jsaFill.js'); const { ops, extra } = buildJsaOps(meta.map, jsaFormData(p));
+  const { bytes, missing } = await fillXlsx(new Uint8Array(await rec.blob.arrayBuffer()), ops);
+  return { bytes, extra, missing };
+}
+export async function downloadJsaPdf(p) { const r = await buildJsaPdf(p); app.download(`${safeName(p.no)}-JSA.pdf`, new Blob([r.bytes], { type: 'application/pdf' })); return r; }
+export async function downloadJsaXlsx(p) { const r = await buildJsaXlsx(p); app.download(`${safeName(p.no)}-JSA.xlsx`, new Blob([r.bytes], { type: XLSX_MIME })); return r; }
 /** ลิงก์ชั่วคราวสำหรับดูตัวอย่าง PDF ก่อนดาวน์โหลด */
 export async function previewFilledPdfUrl(p) { return URL.createObjectURL(new Blob([await buildFilledPdf(p)], { type: 'application/pdf' })); }
 /** เติมข้อมูลลงไฟล์ Excel ต้นฉบับของบริษัท แล้วดาวน์โหลด — คืน { missing } ช่องที่ไม่พบในไฟล์ */

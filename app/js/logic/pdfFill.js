@@ -76,6 +76,17 @@ export function confinedPdfOps(m, c, size0 = 11) {
   return ops;
 }
 
+/** ตัดข้อความเป็นบรรทัดตามความกว้าง (วัดด้วย measure) ไม่เกิน maxLines — บรรทัดสุดท้ายที่ล้นตัดแล้วต่อ "…" */
+export function wrapText(text, measure, maxW, maxLines) {
+  const lines = []; let cur = '';
+  for (const ch of String(text)) {
+    if (!cur || measure(cur + ch) <= maxW) { cur += ch; continue; }
+    if (lines.length === maxLines - 1) { let t = cur; while (t && measure(t + '…') > maxW) t = t.slice(0, -1); return [...lines, t + '…']; }
+    lines.push(cur.trimEnd()); cur = ch.trimStart();
+  }
+  return [...lines, cur];
+}
+
 const isThai = (ch) => /[\u0E00-\u0E7F]/.test(ch);
 /** แบ่งข้อความเป็นช่วงไทย/อื่น ๆ (ฟอนต์ที่แนบมาแยกชุดอักษร ไทย กับ ละติน) */
 export const splitRuns = (s) => { const out = []; for (const ch of s) { const t = isThai(ch); if (out.length && out[out.length - 1].thai === t) out[out.length - 1].s += ch; else out.push({ thai: t, s: ch }); } return out; };
@@ -99,16 +110,27 @@ export async function fillPdf(pdfBytes, ops, lib, fonts) {
       page.drawLine({ start: { x: o.x - s * 0.35, y: y - s * 0.75 }, end: { x: o.x + s, y: y + s * 0.95 }, thickness: 1.5, color: ink });
       continue;
     }
-    const runs = splitRuns(o.text); let size = o.size; const w0 = widthOf(runs, size); if (o.w && w0 > o.w) size = Math.max(6, size * o.w / w0);
-    let x = o.x;
-    for (const r of runs) {
-      const { f, l, k } = layout(r); page.setFont(f.pdf);
-      l.glyphs.forEach((g, i) => {
-        const p = l.positions[i]; const gx = x + p.xOffset * k * size; const gy = H - o.y + p.yOffset * k * size;
-        page.pushOperators(O.beginText(), O.setFillingColor(ink), O.setFontAndSize(page.fontKey, size), O.setTextMatrix(1, 0, 0, 1, gx, gy), O.showText(PDFHexString.of(g.id.toString(16).padStart(4, '0'))), O.endText());
-        x += p.xAdvance * k * size;
-      });
+    const draw = (str, y, size) => {
+      let x = o.x;
+      for (const r of splitRuns(str)) {
+        const { f, l, k } = layout(r); page.setFont(f.pdf);
+        l.glyphs.forEach((g, i) => {
+          const p = l.positions[i]; const gx = x + p.xOffset * k * size; const gy = H - y + p.yOffset * k * size;
+          page.pushOperators(O.beginText(), O.setFillingColor(ink), O.setFontAndSize(page.fontKey, size), O.setTextMatrix(1, 0, 0, 1, gx, gy), O.showText(PDFHexString.of(g.id.toString(16).padStart(4, '0'))), O.endText());
+          x += p.xAdvance * k * size;
+        });
+      }
+    };
+    const runs = splitRuns(o.text); let size = o.size; const w0 = widthOf(runs, size);
+    if (o.maxLines > 1 && o.w) { // ช่องแคบ: ย่อไม่ต่ำกว่า 6.5 ก่อน ถ้ายังล้นให้ตัดเป็นสองบรรทัดตัวเล็ก (ล้นอีกตัดด้วย …)
+      const fit = size * o.w / w0;
+      if (w0 <= o.w) draw(o.text, o.y, size);
+      else if (fit >= 6.5) draw(o.text, o.y, fit);
+      else { const s2 = 6.2; const lines = wrapText(o.text, (s) => widthOf(splitRuns(s), s2), o.w, o.maxLines); lines.forEach((ln, i) => draw(ln, o.y - 3.7 + i * 6.4, s2)); }
+      continue;
     }
+    if (o.w && w0 > o.w) size = Math.max(6, size * o.w / w0);
+    draw(o.text, o.y, size);
   }
   return { bytes: await doc.save() };
 }

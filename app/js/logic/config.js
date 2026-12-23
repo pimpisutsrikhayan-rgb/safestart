@@ -2,6 +2,7 @@
 // ไม่ได้ฝังในโค้ด จึงไม่ขึ้น repo สาธารณะ  ฟังก์ชันทั้งหมดเป็นฟังก์ชันล้วน ทดสอบด้วย Node ได้
 import { validateMap } from './templateFill.js';
 import { validatePdfMap } from './pdfFill.js';
+import { validateJsaMap, validateJsaPdfMap } from './jsaFill.js';
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 const lines = (v) => (Array.isArray(v) ? v : []).map(text).filter(Boolean);
 
@@ -72,6 +73,15 @@ export function validateConfig(cfg, workTypes) {
       }
     }
   }
+  if (cfg.jsaTemplate !== undefined) {
+    const j = cfg.jsaTemplate; const b64 = (s) => typeof s === 'string' && /^[A-Za-z0-9+/=\s]+$/.test(s) && s.length >= 100;
+    if (!j || typeof j !== 'object') e.push('"jsaTemplate" ต้องเป็นอ็อบเจ็กต์');
+    else {
+      if (!b64(j.xlsx)) e.push('jsaTemplate.xlsx ต้องเป็นไฟล์ .xlsx แบบ base64');
+      for (const m of validateJsaMap(j.map)) e.push(`jsaTemplate.${m}`);
+      if (j.pdf !== undefined) { if (!b64(j.pdf)) e.push('jsaTemplate.pdf ต้องเป็นไฟล์ .pdf แบบ base64'); for (const m of validateJsaPdfMap(j.pdfMap)) e.push(`jsaTemplate.${m}`); }
+    }
+  }
   if (cfg.confined !== undefined) {
     const c = cfg.confined;
     if (!c || typeof c !== 'object') e.push('"confined" ต้องเป็นอ็อบเจ็กต์');
@@ -96,7 +106,7 @@ export function applyConfig(settings, cfg, workTypes, idFn) {
   const errs = validateConfig(cfg, workTypes);
   if (errs.length) { const x = new Error(errs[0]); x.errors = errs; throw x; }
   const next = { ...settings };
-  const sum = { ppe: 0, types: 0, inspect: 0, confined: false, templates: 0 }; const files = [];
+  const sum = { ppe: 0, types: 0, inspect: 0, confined: false, templates: 0, jsa: false }; const files = [];
   if (cfg.printOrg !== undefined) next.printOrg = text(cfg.printOrg);
   if (cfg.ppeList !== undefined) { next.ppeList = withIds(settings.ppeList, lines(cfg.ppeList), 'ppe', idFn); sum.ppe = next.ppeList.length; }
   if (cfg.typeForms !== undefined) {
@@ -119,6 +129,10 @@ export function applyConfig(settings, cfg, workTypes, idFn) {
   if (cfg.templates !== undefined) {
     next.templates = { ...(settings.templates || {}) };
     for (const [k, v] of Object.entries(cfg.templates)) { next.templates[k] = { map: v.map, fileId: `tpl-${k}` }; files.push({ id: `tpl-${k}`, b64: v.xlsx.replace(/\s+/g, ''), kind: 'xlsx' }); sum.templates += 1; if (v.pdf) { next.templates[k].pdfFileId = `tplpdf-${k}`; next.templates[k].pdfMap = v.pdfMap; files.push({ id: `tplpdf-${k}`, b64: v.pdf.replace(/\s+/g, ''), kind: 'pdf' }); } }
+  }
+  if (cfg.jsaTemplate !== undefined) {
+    const j = cfg.jsaTemplate; next.jsaTemplate = { map: j.map, fileId: 'tpl-jsa' }; files.push({ id: 'tpl-jsa', b64: j.xlsx.replace(/\s+/g, ''), kind: 'xlsx' }); sum.jsa = true;
+    if (j.pdf) { next.jsaTemplate.pdfFileId = 'tplpdf-jsa'; next.jsaTemplate.pdfMap = j.pdfMap; files.push({ id: 'tplpdf-jsa', b64: j.pdf.replace(/\s+/g, ''), kind: 'pdf' }); }
   }
   if (cfg.confined !== undefined) {
     const c = cfg.confined; const prev = confinedOf(settings);

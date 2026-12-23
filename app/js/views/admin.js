@@ -167,7 +167,7 @@ export function admin({ user }) {
         const errs = validateConfig(cfg, store.state.workTypes);
         if (errs.length) { app.ask({ title: 'ไฟล์ตั้งค่าไม่ถูกต้อง', body: `<ul style="padding-left:18px;list-style:disc">${errs.slice(0, 8).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`, submit: 'ปิด', onSubmit: () => {} }); e.target.value = ''; return; }
         const { summary } = applyConfig(store.state.settings, cfg, store.state.workTypes, newId);
-        app.ask({ title: 'นำเข้าไฟล์ตั้งค่า?', submit: 'นำเข้า', tone: 'good', body: `<p>ไฟล์ "${esc(file.name)}" จะอัปเดต: PPE ${summary.ppe} รายการ · ${summary.types} ประเภทงาน (ข้อตรวจรวม ${summary.inspect} ข้อ)${summary.confined ? ' · ค่าตั้งค่างานอับอากาศ' : ''}${summary.templates ? ` · ไฟล์ฟอร์มต้นฉบับ ${summary.templates} ประเภท` : ''}</p><p class="small">ส่วนที่ไม่มีในไฟล์คงค่าเดิม · มีบันทึกในประวัติการแก้ไข</p>`, onSubmit: () => commitCfg(cfg, `นำเข้า ${file.name}`).catch((x) => toast(x.message, 'err')) });
+        app.ask({ title: 'นำเข้าไฟล์ตั้งค่า?', submit: 'นำเข้า', tone: 'good', body: `<p>ไฟล์ "${esc(file.name)}" จะอัปเดต: PPE ${summary.ppe} รายการ · ${summary.types} ประเภทงาน (ข้อตรวจรวม ${summary.inspect} ข้อ)${summary.confined ? ' · ค่าตั้งค่างานอับอากาศ' : ''}${summary.templates ? ` · ไฟล์ฟอร์มต้นฉบับ ${summary.templates} ประเภท` : ''}${summary.jsa ? ' · ฟอร์ม JSA' : ''}</p><p class="small">ส่วนที่ไม่มีในไฟล์คงค่าเดิม · มีบันทึกในประวัติการแก้ไข</p>`, onSubmit: () => commitCfg(cfg, `นำเข้า ${file.name}`).catch((x) => toast(x.message, 'err')) });
       });
       el.querySelector('#tff').addEventListener('submit', (e) => {
         e.preventDefault(); const f = el.querySelector('#tff');

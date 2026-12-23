@@ -375,5 +375,8 @@ await role('จป.'); await go('#/archive'); await page.waitForTimeout(300);
 ok((await text()).includes('แฟ้มเอกสาร') && (await page.locator('[data-zip]').count()) >= 1 && (await page.locator('[data-zipm]').count()) >= 1, 'จป. เห็นแฟ้มเอกสาร มีปุ่ม ZIP ต่อใบและต่อเดือน');
 await role('ผู้รับเหมา (หัวหน้า)'); await go('#/archive'); await page.waitForTimeout(200);
 ok(!(await text()).includes('ZIP ทั้งเดือน'), 'ผู้รับเหมาเข้าแฟ้มเอกสารไม่ได้');
+console.log('7j. ฟอร์ม JSA ของบริษัท (ไม่มีไฟล์ → ไม่มีปุ่ม)');
+await role('จป.'); await go(permitHash); await page.waitForTimeout(300);
+ok((await page.locator('[data-act=jsapdf]').count()) === 0 && (await page.locator('[data-act=jsaxlsx]').count()) === 0, 'ยังไม่นำเข้าไฟล์ JSA → ไม่แสดงปุ่มดาวน์โหลด JSA ฟอร์มบริษัท');
 console.log(`\nผ่าน ${passed} · ไม่ผ่าน ${failed}`);
 await browser.close(); process.exit(failed ? 1 : 0);
